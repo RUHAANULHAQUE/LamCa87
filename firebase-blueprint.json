@@ -1,0 +1,179 @@
+{
+  "entities": {
+    "CommunityMap": {
+      "title": "CommunityMap",
+      "description": "Metadata record for a publicly shared Lamca study map in the Online Community Map Hub.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Display title of the shared study map."
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500,
+          "description": "Short summary of what the map covers."
+        },
+        "tags": {
+          "type": "array",
+          "description": "Up to 8 searchable topic tags."
+        },
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the map publisher."
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Public display name of the publisher (no email or PII)."
+        },
+        "tabName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Name of the map tab when imported."
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["public"],
+          "description": "Visibility state for published community maps."
+        },
+        "skillCount": {
+          "type": "number",
+          "description": "Number of skills in the map."
+        },
+        "subjectCount": {
+          "type": "number",
+          "description": "Number of subjects in the map."
+        },
+        "resourceCount": {
+          "type": "number",
+          "description": "Number of resources in the map."
+        },
+        "pdfCount": {
+          "type": "number",
+          "description": "Number of embedded PDF documents."
+        },
+        "hasPdfs": {
+          "type": "boolean",
+          "description": "Whether the map includes embedded PDF chunks."
+        },
+        "chunkCount": {
+          "type": "number",
+          "description": "Number of subcollection payload chunks."
+        },
+        "totalBytes": {
+          "type": "number",
+          "description": "Approximate byte size of the map pack."
+        },
+        "downloadCount": {
+          "type": "number",
+          "description": "Cumulative download counter."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when published."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest metadata update."
+        }
+      },
+      "required": [
+        "title",
+        "description",
+        "tags",
+        "authorUid",
+        "authorName",
+        "tabName",
+        "visibility",
+        "skillCount",
+        "subjectCount",
+        "resourceCount",
+        "pdfCount",
+        "hasPdfs",
+        "chunkCount",
+        "totalBytes",
+        "downloadCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CommunityMapChunk": {
+      "title": "CommunityMapChunk",
+      "description": "Immutable structured data or PDF-slice chunk belonging to a published CommunityMap.",
+      "type": "object",
+      "properties": {
+        "mapId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent community map document ID."
+        },
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Publisher Firebase Auth UID matching the parent map."
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["public"],
+          "description": "Visibility matching parent map."
+        },
+        "index": {
+          "type": "number",
+          "description": "Zero-based ordering index of this chunk."
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["core", "resources", "pdf_part"],
+          "description": "Chunk payload discriminator."
+        },
+        "payload": {
+          "type": "object",
+          "description": "Native Firestore map containing structured map nodes, resources, or a base64 PDF slice."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when chunk was created."
+        }
+      },
+      "required": [
+        "mapId",
+        "authorUid",
+        "visibility",
+        "index",
+        "kind",
+        "payload",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/communityMaps/{mapId}": {
+      "schema": {
+        "$ref": "#/entities/CommunityMap"
+      },
+      "description": "Published community study map catalog entries."
+    },
+    "/communityMaps/{mapId}/chunks/{chunkId}": {
+      "schema": {
+        "$ref": "#/entities/CommunityMapChunk"
+      },
+      "description": "Structured chunks and PDF slices for a published community study map."
+    }
+  }
+}

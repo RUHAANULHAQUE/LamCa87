@@ -1,0 +1,127 @@
+{
+  "name": "lamca",
+  "productName": "Lamca",
+  "version": "0.4.0",
+  "description": "A local-first desktop app that maps what you learn and shows how it connects.",
+  "license": "MIT",
+  "author": "Lamca contributors",
+  "homepage": "https://github.com/RUHAANULHAQUE/project-lamca",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/RUHAANULHAQUE/project-lamca.git"
+  },
+  "private": true,
+  "type": "module",
+  "main": "electron/main.cjs",
+  "desktopName": "lamca.desktop",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "lint": "tsc --noEmit",
+    "test": "node --test \"src/**/*.test.ts\" \"electron/**/*.test.cjs\"",
+    "e2e": "vite build && node e2e/run-all.cjs",
+    "app": "vite build && electron .",
+    "app:dev": "electron . --dev",
+    "dist": "vite build && electron-builder --publish never"
+  },
+  "devDependencies": {
+    "@firebase/eslint-plugin-security-rules": "^0.0.2",
+    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@fontsource/plus-jakarta-sans": "^5.3.1",
+    "@tailwindcss/vite": "^4.3.3",
+    "@types/node": "^22.14.0",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.187.0",
+    "@vitejs/plugin-react": "^6.1.1",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "eslint": "^10.17.0",
+    "lucide-react": "^0.546.0",
+    "pdfjs-dist": "^6.5.438",
+    "playwright-core": "^1.66.0",
+    "react": "^19.0.1",
+    "react-dom": "^19.0.1",
+    "tailwindcss": "^4.3.3",
+    "three": "^0.187.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.0"
+  },
+  "build": {
+    "appId": "io.github.ruhaanulhaque.lamca",
+    "productName": "Lamca",
+    "copyright": "Copyright © 2026 The Lamca contributors",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "!electron/**/*.test.cjs",
+      "package.json"
+    ],
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "category": "public.app-category.education",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "artifactName": "Lamca-${version}-mac-${arch}.${ext}"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "Lamca-Setup.${ext}"
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "rpm",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "category": "Education",
+      "maintainer": "Lamca contributors",
+      "syncDesktopName": true,
+      "synopsis": "Map what you learn and see how it connects",
+      "artifactName": "Lamca-linux-${arch}.${ext}"
+    },
+    "publish": null
+  },
+  "dependencies": {
+    "@fontsource/patrick-hand": "^5.3.1",
+    "firebase": "^13.5.1"
+  }
+}
