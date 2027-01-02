@@ -6,14 +6,11 @@ export type TaxonomyTier = 'skill' | 'subject' | 'resource';
 
 export type ResourceStatus = 'not_started' | 'in_progress' | 'completed';
 
-export type TimeLogSource = 'timer' | 'stopwatch' | 'manual';
+export type TimeLogSource = 'drawn' | 'manual';
 
 export type ResourceLinkKind = 'video' | 'docs' | 'course' | 'repo' | 'article' | 'other';
 
 export type ThemeMode = 'paper' | 'sketchbook';
-
-/** Effort level for a study session or day: auto-derived from duration, or set in 1 tap. */
-export type StudyEffort = 'light' | 'steady' | 'deep';
 
 export interface ResourceLink {
   id: string;
@@ -28,33 +25,6 @@ export interface TimeLogDocContext {
   docTitle?: string;
   pageNumber?: number;
   externalUrl?: string;
-}
-
-export interface TimeLogEntry {
-  id: string;
-  timestamp: string;
-  durationMinutes: number;
-  source: TimeLogSource;
-  note?: string;
-  /** Optional explicit 1-tap effort tag; when omitted, auto-inferred from durationMinutes. */
-  effort?: StudyEffort;
-  /** Optional document/page studied during this session, for resuming from the Calendar. */
-  docContext?: TimeLogDocContext;
-}
-
-export interface SkillNodeRecord {
-  id: string;
-  tabId: string;
-  name: string;
-  createdAt: string;
-}
-
-export interface SubjectNodeRecord {
-  id: string;
-  tabId: string;
-  skillId: string;
-  name: string;
-  createdAt: string;
 }
 
 export type SketchTool = 'pen' | 'highlighter';
@@ -74,6 +44,33 @@ export interface SketchStroke {
   /** Relative stroke width in CSS px at default 600px canvas width. */
   width: number;
   points: SketchPoint[];
+}
+
+export interface TimeLogEntry {
+  id: string;
+  timestamp: string;
+  durationMinutes: number;
+  source: TimeLogSource;
+  note?: string;
+  /** Hand-drawn ink mark captured from the Study Calendar Draw-to-Mark pad. */
+  sketchMark?: SketchStroke[];
+  /** Optional document/page studied during this session, for resuming from the Calendar. */
+  docContext?: TimeLogDocContext;
+}
+
+export interface SkillNodeRecord {
+  id: string;
+  tabId: string;
+  name: string;
+  createdAt: string;
+}
+
+export interface SubjectNodeRecord {
+  id: string;
+  tabId: string;
+  skillId: string;
+  name: string;
+  createdAt: string;
 }
 
 export type RecallSelfCheckRating = 'solid' | 'partial' | 'needs_review';
@@ -129,39 +126,6 @@ export interface LearnFirstLink {
   createdAt: string;
 }
 
-/**
- * A student-created link between any two documents on the Documents board.
- * Endpoints are doc node ids: `pdf:<docId>`, `ext:<resourceId>:<linkId>`, or `doc:<boardDocId>`.
- */
-export interface DocumentLinkRecord {
-  id: string;
-  tabId: string;
-  fromId: string;
-  toId: string;
-  label?: string;
-  createdAt: string;
-}
-
-/**
- * An external document card added directly on the free-flowing Documents board
- * (optionally linked to a Resource, or standalone on the map).
- */
-export interface BoardDocRecord {
-  id: string;
-  tabId: string;
-  resourceId: string | null;
-  title: string;
-  url: string;
-  kind: ResourceLinkKind;
-  note?: string;
-  createdAt: string;
-}
-
-export interface DocBoardPosition {
-  x: number;
-  y: number;
-}
-
 export interface WorkspaceData {
   schemaVersion: 5;
   exportedAt?: string;
@@ -171,28 +135,6 @@ export interface WorkspaceData {
   subjects: SubjectNodeRecord[];
   resources: ResourceNodeRecord[];
   learnFirstLinks: LearnFirstLink[];
-  docLinks: DocumentLinkRecord[];
-  boardDocs: BoardDocRecord[];
-  docBoardPositions: Record<string, DocBoardPosition>;
-}
-
-export type TimerMode = 'countdown' | 'stopwatch';
-
-export interface ActiveTimerSession {
-  resourceId: string;
-  tabId: string;
-  mode: TimerMode;
-  presetMinutes: number; // 25, 45, 60, 90 (ignored for stopwatch target)
-  accumulatedSeconds: number;
-  runningSinceMs: number | null; // null when paused
-  scratchpad: string;
-  expanded: boolean;
-  notesRevealed: boolean;
-  startedAtIso: string;
-  /** Last moment the running timer was seen ticking, to notice when Lamca was closed or asleep. */
-  lastSeenMs?: number;
-  /** Set when the timer was paused because Lamca was closed or the computer slept. */
-  pausedAfterGapMinutes?: number;
 }
 
 export interface DailyCadenceBucket {

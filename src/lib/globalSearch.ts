@@ -1,5 +1,4 @@
 import type {
-  BoardDocRecord,
   GraphTopology,
   HighlightSegment,
   PageKeywordMatch,
@@ -44,7 +43,6 @@ export interface GlobalSearchInput {
   subjects: SubjectNodeRecord[];
   resources: ResourceNodeRecord[];
   documents: ResourcePdfIndexRecord[];
-  boardDocs: BoardDocRecord[];
   maxResults?: number;
 }
 
@@ -65,7 +63,7 @@ function nodeSubtitle(node: GraphTopology['nodes'][number]): string {
  * 1. Map nodes (Skills, Subjects, Resources)
  * 2. Notebook notes inside every Resource (with highlighted context snippet)
  * 3. Registered PDFs (filenames + full searchable page text via searchResourceDocuments)
- * 4. External links on Resources and freestanding Board Docs
+ * 4. External links on Resources
  */
 export function runGlobalSearch(input: GlobalSearchInput): GlobalSearchResult[] {
   const maxResults = input.maxResults ?? 40;
@@ -200,7 +198,7 @@ export function runGlobalSearch(input: GlobalSearchInput): GlobalSearchResult[] 
     }
   }
 
-  // 5. External Links inside Resources & Freestanding Board Docs
+  // 5. External Links inside Resources
   for (const res of input.resources) {
     for (const link of res.links ?? []) {
       const hay = `${link.title} ${link.url}`.toLowerCase();
@@ -218,21 +216,6 @@ export function runGlobalSearch(input: GlobalSearchInput): GlobalSearchResult[] 
         score: 78,
       });
     }
-  }
-
-  for (const bdoc of input.boardDocs) {
-    const hay = `${bdoc.title} ${bdoc.url} ${bdoc.note ?? ''}`.toLowerCase();
-    if (!hay.includes(q)) continue;
-    results.push({
-      id: `board-doc:${bdoc.id}`,
-      kind: 'link',
-      title: bdoc.title || bdoc.url,
-      subtitle: bdoc.note ? bdoc.note : 'Docs board link',
-      badge: 'Doc Link',
-      color: '#15803D',
-      url: bdoc.url,
-      score: 76,
-    });
   }
 
   results.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title));

@@ -22,7 +22,7 @@ const STEPS: TutorialStep[] = [
     icon: <Sparkles className="w-5 h-5" aria-hidden="true" />,
     title: 'Welcome to your Lamca sketchbook',
     body: [
-      'Lamca is a calm, offline study notebook designed for students who feel overwhelmed by messy folders and endless tabs.',
+      'Lamca is a calm, offline desktop study notebook designed for students who feel overwhelmed by messy folders and endless tabs.',
       'Everything stays right on your own device — no accounts, no noise, and you can switch between Warm Paper and Dark Sketchbook anytime.',
     ],
   },
@@ -31,31 +31,31 @@ const STEPS: TutorialStep[] = [
     title: 'Sketch your 3D study map',
     body: [
       'Add a Skill you want to learn, attach Resources (lectures, chapters, videos), and optionally group them into Subjects.',
-      'Click any bold paper tag to open your notes, start a timer, or link what should be learned first. Drag to orbit and scroll to zoom.',
+      'Click any bold paper tag to open your notes, sketch diagrams, attach PDFs, or link what should be learned first. Drag to orbit and scroll to zoom.',
     ],
   },
   {
     icon: <FileText className="w-5 h-5" aria-hidden="true" />,
-    title: 'Connect your readings freely in Docs',
+    title: 'Search across every PDF page',
     body: [
-      'Open the Docs board to see all your PDFs and web readings as movable cards on dot-grid paper.',
-      'Drag cards wherever they make sense, pin new web docs, and draw labeled ink arrows between any two docs that explain each other.',
+      'Open PDF Search in the top bar to search any keyword across all attached PDFs and see a 3-column match graph linking your query, matching files, and exact pages.',
+      'Click any matched page to open the 2-page Open-Book PDF Reader with side-by-side Notebook Notes and quote stamping.',
     ],
   },
   {
     icon: <CalendarDays className="w-5 h-5" aria-hidden="true" />,
-    title: 'See your study calendar & resume anywhere',
+    title: 'Draw to mark your Study Calendar',
     body: [
-      'Every timed or logged study session lands on your Calendar with its duration and effort level (automatically gauged from time, or adjusted in 1 tap).',
-      'Click any day to see what you studied and hit Resume to jump straight back to the exact PDF page or web doc where you left off.',
+      'Open Calendar and click any day to pop open the sketchbook draw pad — draw a check, star, or doodle to mark a study session, with optional minutes and a short note.',
+      'Click any marked day to see your drawings and hit Resume to jump straight back to the exact PDF page or web link where you left off.',
     ],
   },
   {
     icon: <Share2 className="w-5 h-5" aria-hidden="true" />,
-    title: 'Share your whole map in one file',
+    title: 'Share maps offline & undo mistakes',
     body: [
-      'Hit Share at the top to download one portable .lamca-map.json file packing your topics, notes, doc links, and attached PDFs — while keeping your personal study time private.',
-      `Made a mistake? Every edit can be undone with ${IS_MAC ? '⌘Z' : 'Ctrl+Z'}.`,
+      'Click Map Packs at the top to export one portable .lamca-map.json file packing your topics, notes, sketches, links, and attached PDFs — while keeping personal study logs private.',
+      `Made a mistake? Your last 10 edits can be undone anytime with ${IS_MAC ? '⌘Z' : 'Ctrl+Z'}.`,
     ],
   },
 ];

@@ -22,14 +22,11 @@
     "build": "vite build",
     "preview": "vite preview",
     "lint": "tsc --noEmit",
-    "test": "node --test \"src/**/*.test.ts\" \"electron/**/*.test.cjs\"",
-    "e2e": "vite build && node e2e/run-all.cjs",
     "app": "vite build && electron .",
     "app:dev": "electron . --dev",
     "dist": "vite build && electron-builder --publish never"
   },
   "devDependencies": {
-    "@firebase/eslint-plugin-security-rules": "^0.0.2",
     "@fontsource/ibm-plex-mono": "^5.3.2",
     "@fontsource/plus-jakarta-sans": "^5.3.1",
     "@tailwindcss/vite": "^4.3.3",
@@ -40,10 +37,8 @@
     "@vitejs/plugin-react": "^6.1.1",
     "electron": "^45.7.0",
     "electron-builder": "^26.18.0",
-    "eslint": "^10.17.0",
     "lucide-react": "^0.546.0",
     "pdfjs-dist": "^6.5.438",
-    "playwright-core": "^1.66.0",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "tailwindcss": "^4.3.3",
@@ -62,7 +57,6 @@
     "files": [
       "dist/**/*",
       "electron/**/*",
-      "!electron/**/*.test.cjs",
       "package.json"
     ],
     "mac": {
@@ -121,7 +115,6 @@
     "publish": null
   },
   "dependencies": {
-    "@fontsource/patrick-hand": "^5.3.1",
-    "firebase": "^13.5.1"
+    "@fontsource/patrick-hand": "^5.3.1"
   }
 }

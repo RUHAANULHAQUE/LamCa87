@@ -1,59 +1,12 @@
 import type {
   ResourceNodeRecord,
+  SketchStroke,
   SkillNodeRecord,
-  StudyEffort,
   SubjectNodeRecord,
   TimeLogDocContext,
-  TimeLogEntry,
   TimeLogSource,
 } from '../types/lamca';
 import { clampMinutes, localDateKey, makeResourceNodeId } from './masteryEngine.ts';
-
-export const EFFORT_LABELS: Record<StudyEffort, string> = {
-  light: 'Light',
-  steady: 'Steady',
-  deep: 'Deep',
-};
-
-export const EFFORT_DESCRIPTIONS: Record<StudyEffort, string> = {
-  light: 'Quick skim or warm-up (< 20m)',
-  steady: 'Solid focused session (20–50m)',
-  deep: 'Heavy push or breakthrough (> 50m)',
-};
-
-const EFFORT_ORDER: Record<StudyEffort, number> = {
-  light: 1,
-  steady: 2,
-  deep: 3,
-};
-
-/**
- * Automatically infers effort from study duration when the student has not tapped a custom tag.
- * - < 20m  -> light
- * - 20–50m -> steady
- * - > 50m  -> deep
- */
-export function inferEffortFromMinutes(durationMinutes: number): StudyEffort {
-  const mins = clampMinutes(durationMinutes);
-  if (mins > 50) return 'deep';
-  if (mins >= 20) return 'steady';
-  return 'light';
-}
-
-/** Resolves the displayed effort for a single TimeLogEntry. */
-export function resolveLogEffort(log: Pick<TimeLogEntry, 'durationMinutes' | 'effort'>): StudyEffort {
-  if (log.effort === 'light' || log.effort === 'steady' || log.effort === 'deep') {
-    return log.effort;
-  }
-  return inferEffortFromMinutes(log.durationMinutes);
-}
-
-/** Next effort level when cycling with a single tap (Light -> Steady -> Deep -> Light). */
-export function nextEffortLevel(current: StudyEffort): StudyEffort {
-  if (current === 'light') return 'steady';
-  if (current === 'steady') return 'deep';
-  return 'light';
-}
 
 export interface CalendarSessionItem {
   logId: string;
@@ -66,9 +19,8 @@ export interface CalendarSessionItem {
   dateKey: string;
   durationMinutes: number;
   source: TimeLogSource;
-  effort: StudyEffort;
-  isCustomEffort: boolean;
   note?: string;
+  sketchMark?: SketchStroke[];
   docContext?: TimeLogDocContext;
 }
 
@@ -81,7 +33,8 @@ export interface CalendarDayCell {
   isToday: boolean;
   totalMinutes: number;
   sessionCount: number;
-  effort: StudyEffort | 'none';
+  hasActivity: boolean;
+  drawnMarks: SketchStroke[][];
   sessions: CalendarSessionItem[];
 }
 
@@ -89,38 +42,12 @@ export interface CalendarMonthStats {
   totalMinutes: number;
   activeDays: number;
   sessionCount: number;
-  deepDays: number;
-  steadyDays: number;
-  lightDays: number;
-}
-
-function compositeDayEffort(totalMinutes: number, sessions: CalendarSessionItem[]): StudyEffort | 'none' {
-  if (sessions.length === 0 || totalMinutes <= 0) return 'none';
-  const customSessions = sessions.filter((s) => s.isCustomEffort);
-  if (customSessions.length === 0) {
-    return inferEffortFromMinutes(totalMinutes);
-  }
-  const untaggedMinutes = sessions
-    .filter((s) => !s.isCustomEffort)
-    .reduce((sum, s) => sum + s.durationMinutes, 0);
-
-  let best: StudyEffort = customSessions[0].effort;
-  for (const s of customSessions) {
-    if (EFFORT_ORDER[s.effort] > EFFORT_ORDER[best]) {
-      best = s.effort;
-    }
-  }
-  if (untaggedMinutes > 0) {
-    const inferredUntagged = inferEffortFromMinutes(untaggedMinutes);
-    if (EFFORT_ORDER[inferredUntagged] > EFFORT_ORDER[best]) {
-      best = inferredUntagged;
-    }
-  }
-  return best;
+  drawnMarkCount: number;
 }
 
 /**
  * Collects all study sessions for the active map, grouped by local calendar day (`YYYY-MM-DD`).
+ * Includes both timed sessions and drawn-only marks (0 minutes + sketchMark).
  */
 export function collectSessionsByDate(
   skills: SkillNodeRecord[],
@@ -140,7 +67,8 @@ export function collectSessionsByDate(
 
     for (const log of res.timeLogs) {
       const cleanMinutes = clampMinutes(log.durationMinutes);
-      if (cleanMinutes <= 0) continue;
+      const hasSketch = Array.isArray(log.sketchMark) && log.sketchMark.length > 0;
+      if (cleanMinutes <= 0 && !hasSketch) continue;
       const when = new Date(log.timestamp);
       if (Number.isNaN(when.getTime())) continue;
       const dateKey = localDateKey(when);
@@ -155,9 +83,8 @@ export function collectSessionsByDate(
         dateKey,
         durationMinutes: cleanMinutes,
         source: log.source,
-        effort: resolveLogEffort(log),
-        isCustomEffort: Boolean(log.effort),
         note: log.note,
+        sketchMark: hasSketch ? log.sketchMark : undefined,
         docContext: log.docContext,
       };
       const list = byDate.get(dateKey) ?? [];
@@ -200,6 +127,9 @@ export function buildCalendarMonth(
     const dateKey = localDateKey(d);
     const sessions = byDate.get(dateKey) ?? [];
     const totalMinutes = sessions.reduce((sum, s) => sum + s.durationMinutes, 0);
+    const drawnMarks = sessions
+      .map((s) => s.sketchMark)
+      .filter((m): m is SketchStroke[] => Boolean(m && m.length > 0));
     cells.push({
       dateKey,
       year: d.getFullYear(),
@@ -209,7 +139,8 @@ export function buildCalendarMonth(
       isToday: dateKey === todayKey,
       totalMinutes,
       sessionCount: sessions.length,
-      effort: compositeDayEffort(totalMinutes, sessions),
+      hasActivity: sessions.length > 0,
+      drawnMarks,
       sessions,
     });
   }
@@ -222,23 +153,19 @@ export function computeCalendarMonthStats(cells: CalendarDayCell[]): CalendarMon
   let totalMinutes = 0;
   let activeDays = 0;
   let sessionCount = 0;
-  let deepDays = 0;
-  let steadyDays = 0;
-  let lightDays = 0;
+  let drawnMarkCount = 0;
 
   for (const cell of cells) {
     if (!cell.isCurrentMonth) continue;
     totalMinutes += cell.totalMinutes;
     sessionCount += cell.sessionCount;
-    if (cell.totalMinutes > 0) {
+    drawnMarkCount += cell.drawnMarks.length;
+    if (cell.hasActivity) {
       activeDays += 1;
-      if (cell.effort === 'deep') deepDays += 1;
-      else if (cell.effort === 'steady') steadyDays += 1;
-      else if (cell.effort === 'light') lightDays += 1;
     }
   }
 
-  return { totalMinutes, activeDays, sessionCount, deepDays, steadyDays, lightDays };
+  return { totalMinutes, activeDays, sessionCount, drawnMarkCount };
 }
 
 /** Formats YYYY-MM-DD into a human-friendly heading like "Wednesday, Dec 15". */

@@ -8,8 +8,6 @@ import {
   Loader2,
   BookmarkPlus,
   Check,
-  Link2,
-  ExternalLink,
   BookOpen,
   Maximize2,
   Minimize2,
@@ -29,17 +27,7 @@ import type {
 } from '../types/lamca';
 import { formatFileSize } from '../lib/documentSearch';
 import type { OpenedPdfHandle } from '../lib/pdfProcessor';
-import { NotesVoiceToolbar } from './NotesVoiceToolbar';
 import { NotebookSketchpad } from './NotebookSketchpad';
-
-export interface LinkedDocJumpItem {
-  id: string;
-  title: string;
-  label?: string;
-  kind: 'pdf' | 'external';
-  doc?: ResourcePdfIndexRecord;
-  url?: string;
-}
 
 export interface PdfReassignOption {
   resourceId: string;
@@ -53,12 +41,10 @@ interface PdfPageViewerModalProps {
   initialPage: number;
   keyword?: string;
   matchedPages?: PageKeywordMatch[];
-  linkedDocs?: LinkedDocJumpItem[];
   resource?: ResourceNodeRecord | null;
   allResourceOptions?: PdfReassignOption[];
   loadBinary: (docId: string) => Promise<ArrayBuffer | null>;
   onPageChange?: (docId: string, pageNumber: number) => void;
-  onOpenLinkedPdf?: (doc: ResourcePdfIndexRecord) => void;
   onCaptureNote?: (formattedNote: string) => void;
   onUpdateResourceNotes?: (resourceId: string, notes: string) => void;
   onUpdateResourceSketches?: (resourceId: string, sketches: SketchStroke[]) => void;
@@ -89,12 +75,10 @@ export const PdfPageViewerModal: React.FC<PdfPageViewerModalProps> = ({
   initialPage,
   keyword,
   matchedPages = [],
-  linkedDocs = [],
   resource = null,
   allResourceOptions = [],
   loadBinary,
   onPageChange,
-  onOpenLinkedPdf,
   onCaptureNote,
   onUpdateResourceNotes,
   onUpdateResourceSketches,
@@ -464,15 +448,6 @@ export const PdfPageViewerModal: React.FC<PdfPageViewerModalProps> = ({
     [resource, onUpdateResourceNotes]
   );
 
-  const handleAppendTranscript = useCallback(
-    (transcript: string) => {
-      const base = notesDraftRef.current.trimEnd();
-      const next = base ? `${base}\n${transcript}` : transcript;
-      commitNotes(next);
-    },
-    [commitNotes]
-  );
-
   const handleCaptureSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!doc || !captureDraft.trim()) return;
@@ -757,46 +732,6 @@ export const PdfPageViewerModal: React.FC<PdfPageViewerModalProps> = ({
           </div>
         )}
 
-        {/* Linked Docs Ribbon */}
-        {linkedDocs.length > 0 && (
-          <div className="px-4 py-1.5 bg-[var(--bg-surface-soft)] border-b border-[var(--border-subtle)] flex flex-wrap items-center gap-2 text-xs">
-            <span className="inline-flex items-center gap-1 font-bold text-[var(--ink-secondary)]">
-              <Link2 className="w-3.5 h-3.5 text-[var(--accent-blue)]" aria-hidden="true" />
-              <span>Linked docs:</span>
-            </span>
-            {linkedDocs.map((item) =>
-              item.kind === 'pdf' && item.doc && onOpenLinkedPdf ? (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => onOpenLinkedPdf(item.doc!)}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-ink)] font-bold text-[var(--ink-primary)] hover:text-[var(--accent-blue)]"
-                >
-                  <BookOpen className="w-3 h-3" aria-hidden="true" />
-                  <span>{item.title}</span>
-                  {item.label && (
-                    <span className="font-normal text-[var(--ink-muted)]">({item.label})</span>
-                  )}
-                </button>
-              ) : item.url ? (
-                <a
-                  key={item.id}
-                  href={item.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-ink)] font-bold text-[var(--ink-primary)] hover:text-[var(--accent-blue)]"
-                >
-                  <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                  <span>{item.title}</span>
-                  {item.label && (
-                    <span className="font-normal text-[var(--ink-muted)]">({item.label})</span>
-                  )}
-                </a>
-              ) : null
-            )}
-          </div>
-        )}
-
         {/* Keyword Match Strip */}
         {keyword && matchedPages.length > 0 && (
           <div className="px-4 py-2 bg-[var(--bg-surface-soft)] border-b border-[var(--border-subtle)] space-y-1">
@@ -1036,14 +971,6 @@ export const PdfPageViewerModal: React.FC<PdfPageViewerModalProps> = ({
               </div>
 
               <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
-                {/* Voice Dictation & Read-Aloud */}
-                <NotesVoiceToolbar
-                  notesText={notesDraft}
-                  contextKey={`book-pdf-${resource.id}`}
-                  onAppendTranscript={handleAppendTranscript}
-                  compact
-                />
-
                 {/* Full Notebook Notes Textarea */}
                 <div>
                   <textarea

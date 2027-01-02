@@ -5,16 +5,15 @@ import {
   Trash2,
   Check,
   X,
-  Play,
   ArrowRight,
   Undo2,
   Redo2,
   CircleHelp,
-  Globe2,
+  Share2,
   Sun,
   Moon,
   Boxes,
-  FileText,
+  FileSearch,
   CalendarDays,
   Brain,
 } from 'lucide-react';
@@ -45,7 +44,6 @@ interface TopBarProps {
   onRenameTab: (tabId: string, name: string) => void;
   onDeleteTab: (tabId: string) => void;
   onJumpToContinue: (rec: ContinueLearningRecommendation) => void;
-  onResumeContinueTimer: (rec: ContinueLearningRecommendation) => void;
   showAddSkill: boolean;
   onOpenAddSkill: () => void;
   onOpenShare: () => void;
@@ -86,7 +84,6 @@ export const TopBar: React.FC<TopBarProps> = ({
   onRenameTab,
   onDeleteTab,
   onJumpToContinue,
-  onResumeContinueTimer,
   showAddSkill,
   onOpenAddSkill,
   onOpenShare,
@@ -136,8 +133,8 @@ export const TopBar: React.FC<TopBarProps> = ({
     },
     {
       id: 'documents',
-      label: documentCount > 0 ? `Docs (${documentCount})` : 'Docs',
-      icon: <FileText className="w-4 h-4 shrink-0" aria-hidden="true" />,
+      label: documentCount > 0 ? `PDF Search (${documentCount})` : 'PDF Search',
+      icon: <FileSearch className="w-4 h-4 shrink-0" aria-hidden="true" />,
       testId: 'mode-documents-btn',
     },
     {
@@ -207,7 +204,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           </div>
         </div>
 
-        {/* Zone 2: Prominent Primary Mode Switcher (3D Map | Docs | Calendar) */}
+        {/* Zone 2: Prominent Primary Mode Switcher (3D Map | PDF Search | Calendar) */}
         <nav
           aria-label="Views"
           className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--bg-surface-soft)] border-[1.5px] border-[var(--border-ink)] shrink-0"
@@ -234,7 +231,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           })}
         </nav>
 
-        {/* Zone 3: 24h Recall + Community Maps + Theme Toggle + Help + Add Skill */}
+        {/* Zone 3: 24h Recall + Local Map Packs + Theme Toggle + Help + Add Skill */}
         <div className="flex items-center gap-2 shrink-0">
           {/* 24-Hour Recall Toggle + Due Badge */}
           <div
@@ -301,11 +298,11 @@ export const TopBar: React.FC<TopBarProps> = ({
             type="button"
             data-testid="topbar-share-btn"
             onClick={onOpenShare}
-            title="Browse Online Community Map Hub, publish your map, or import a .lamca-map.json file"
+            title="Export or import a local .lamca-map.json file"
             className="ink-btn inline-flex items-center gap-1.5 h-9.5 px-3 text-[14px] font-semibold rounded-lg whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-blue)]"
           >
-            <Globe2 className="w-4 h-4 text-[var(--accent-blue)]" aria-hidden="true" />
-            <span>Maps Hub</span>
+            <Share2 className="w-4 h-4 text-[var(--accent-blue)]" aria-hidden="true" />
+            <span>Map Packs</span>
           </button>
 
           <button
@@ -507,13 +504,13 @@ export const TopBar: React.FC<TopBarProps> = ({
           {continueRec && (
             <div
               data-testid="continue-learning-shortcut"
-              className="flex items-center gap-1.5 min-w-0 max-w-md bg-[var(--bg-surface)] border-[1.5px] border-[var(--border-ink)] rounded-lg p-0.5 pl-2.5"
+              className="flex items-center gap-1.5 min-w-0 max-w-md bg-[var(--bg-surface)] border-[1.5px] border-[var(--border-ink)] rounded-lg px-2.5 h-8"
             >
               <button
                 type="button"
                 data-testid="continue-learning-btn"
                 onClick={() => onJumpToContinue(continueRec)}
-                className="flex items-center gap-1.5 min-w-0 text-left text-[13px] text-[var(--ink-primary)] hover:text-[var(--accent-blue)] pr-1"
+                className="flex items-center gap-1.5 min-w-0 text-left text-[13px] text-[var(--ink-primary)] hover:text-[var(--accent-blue)]"
                 title={
                   continueRec.reason === 'first' && continueRec.forName
                     ? `Learn this before "${continueRec.forName}": ${continuePath}`
@@ -533,22 +530,6 @@ export const TopBar: React.FC<TopBarProps> = ({
                   {continueRec.resource.name}
                 </span>
                 <ArrowRight className="w-3.5 h-3.5 text-[var(--ink-muted)] shrink-0" />
-              </button>
-              <button
-                type="button"
-                data-testid="continue-learning-play-btn"
-                onClick={() => onResumeContinueTimer(continueRec)}
-                aria-label={`Start timer for ${continueRec.resource.name}`}
-                title="Start the study timer on this Resource"
-                className="inline-flex items-center gap-1 h-7 px-2.5 text-[12px] font-bold bg-[var(--accent-sage-soft)] text-[var(--accent-sage)] border border-[var(--border-ink)] hover:brightness-95 rounded-md shrink-0"
-              >
-                <Play className="w-3 h-3 fill-current" />
-                <span>
-                  {continueRec.resource.status === 'not_started' &&
-                  continueRec.resource.timeSpentMinutes === 0
-                    ? 'Start'
-                    : 'Resume'}
-                </span>
               </button>
             </div>
           )}

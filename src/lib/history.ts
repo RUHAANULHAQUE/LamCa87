@@ -6,7 +6,7 @@
  * as "external" entries that know how to undo and redo themselves.
  */
 
-export const HISTORY_LIMIT = 100;
+export const HISTORY_LIMIT = 10;
 
 /** Edits that share a merge key and land within this window become one undo step (typing). */
 export const MERGE_WINDOW_MS = 1500;

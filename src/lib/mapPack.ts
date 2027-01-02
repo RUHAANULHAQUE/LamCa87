@@ -1,17 +1,14 @@
 /**
  * Shared Maps (v3): one self-contained `.lamca-map.json` file containing everything in a map:
- * Skills, Subjects, Resources, Learn-First links, notes, external links, board doc cards,
- * doc-to-doc links, board positions, and attached PDFs (base64 binary + searchable text).
+ * Skills, Subjects, Resources, Learn-First links, notes, sketches, external links,
+ * and attached PDFs (base64 binary + searchable text).
  *
- * Study history, timer logs, Done ticks, and last-read page numbers are NEVER included
+ * Study history, drawn calendar marks, Done ticks, and last-read page numbers are NEVER included
  * so personal study data stays private without needing any toggle.
  *
- * Also opens legacy `.lamca-pack.json` files (formatVersion 1 & 2) seamlessly.
+ * Also opens legacy `.lamca-pack.json` and older v3 `.lamca-map.json` files seamlessly.
  */
 import type {
-  BoardDocRecord,
-  DocBoardPosition,
-  DocumentLinkRecord,
   LearnFirstLink,
   PdfPageText,
   ResourceNodeRecord,
@@ -48,20 +45,6 @@ export interface MapPackPdfEntry {
   pages?: PdfPageText[];
 }
 
-export interface MapPackBoardDocEntry {
-  id: string;
-  resourceId?: string;
-  title: string;
-  url: string;
-  note?: string;
-}
-
-export interface MapPackDocLinkEntry {
-  fromId: string;
-  toId: string;
-  label?: string;
-}
-
 /** The JSON written to a `.lamca-map.json` file. */
 export interface MapPackFile {
   format: typeof MAP_PACK_FORMAT;
@@ -80,9 +63,6 @@ export interface MapPackFile {
     sketches?: SketchStroke[];
   }>;
   learnFirst: Array<{ first: string; then: string }>;
-  boardDocs?: MapPackBoardDocEntry[];
-  docLinks?: MapPackDocLinkEntry[];
-  docBoardPositions?: Record<string, DocBoardPosition>;
   pdfs?: MapPackPdfEntry[];
 }
 
@@ -91,8 +71,6 @@ const LIMITS = {
   subjects: 5_000,
   resources: 20_000,
   learnFirst: 20_000,
-  boardDocs: 5_000,
-  docLinks: 20_000,
   pdfs: 200,
   nameLength: 200,
   linksPerResource: 100,
@@ -154,8 +132,7 @@ export function base64ToBytes(base64: string): Uint8Array | null {
 
 /**
  * Packs everything in one map into a self-contained portable file:
- * Skills, Subjects, Resources, Learn-First links, notes, external links,
- * board doc cards, doc-to-doc links, board positions, and attached PDFs.
+ * Skills, Subjects, Resources, Learn-First links, notes, sketches, external links, and attached PDFs.
  * Never includes study time, timeLogs, status, or last-read page progress.
  */
 export function buildMapPack(
@@ -169,7 +146,6 @@ export function buildMapPack(
   const packId = new Map<string, string>();
   const resourcePackKeyByEntityId = new Map<string, string>();
   const resourcePackKeyByName = new Map<string, string>();
-  const docNodeKeyMap = new Map<string, string>();
   const counters = { skill: 0, subject: 0, resource: 0 };
 
   for (const nodeId of index.ordered) {
@@ -195,9 +171,6 @@ export function buildMapPack(
     subjects: [],
     resources: [],
     learnFirst: [],
-    boardDocs: [],
-    docLinks: [],
-    docBoardPositions: {},
     pdfs: [],
   };
 
@@ -215,11 +188,11 @@ export function buildMapPack(
         ? { id, subjectId: parentKey, name: record.name }
         : { id, skillId: parentKey, name: record.name };
       if (record.links.length > 0) {
-        entry.links = record.links.map((l, idx) => {
-          const linkKey = `lnk-${idx + 1}`;
-          docNodeKeyMap.set(`ext:${record.id}:${l.id}`, `ext:${id}:${linkKey}`);
-          return { id: linkKey, title: l.title, url: l.url };
-        });
+        entry.links = record.links.map((l, idx) => ({
+          id: `lnk-${idx + 1}`,
+          title: l.title,
+          url: l.url,
+        }));
       }
       if (record.referenceNotes.trim()) {
         entry.notes = record.referenceNotes;
@@ -238,21 +211,6 @@ export function buildMapPack(
     if (first && then) pack.learnFirst.push({ first, then });
   }
 
-  // Board docs
-  const tabBoardDocs = (workspace.boardDocs ?? []).filter((d) => d.tabId === tabId);
-  tabBoardDocs.forEach((doc, idx) => {
-    const docKey = `bdoc-${idx + 1}`;
-    docNodeKeyMap.set(`doc:${doc.id}`, `doc:${docKey}`);
-    const resKey = doc.resourceId ? resourcePackKeyByEntityId.get(doc.resourceId) : undefined;
-    pack.boardDocs!.push({
-      id: docKey,
-      ...(resKey ? { resourceId: resKey } : {}),
-      title: doc.title,
-      url: doc.url,
-      ...(doc.note ? { note: doc.note } : {}),
-    });
-  });
-
   // Embedded PDFs
   const pdfInputs = options.pdfs ?? [];
   pdfInputs.forEach((item, idx) => {
@@ -263,7 +221,6 @@ export function buildMapPack(
         : undefined);
     if (!resKey) return;
     const pdfKey = `pdf-${idx + 1}`;
-    docNodeKeyMap.set(`pdf:${item.record.id}`, `pdf:${pdfKey}`);
     pack.pdfs!.push({
       id: pdfKey,
       resourceId: resKey,
@@ -275,28 +232,6 @@ export function buildMapPack(
       ...(item.pages.length > 0 ? { pages: item.pages } : {}),
     });
   });
-
-  // Doc-to-doc links (remapped to portable keys)
-  for (const link of workspace.docLinks ?? []) {
-    if (link.tabId !== tabId) continue;
-    const fromKey = docNodeKeyMap.get(link.fromId);
-    const toKey = docNodeKeyMap.get(link.toId);
-    if (fromKey && toKey && fromKey !== toKey) {
-      pack.docLinks!.push({
-        fromId: fromKey,
-        toId: toKey,
-        ...(link.label ? { label: link.label } : {}),
-      });
-    }
-  }
-
-  // Board positions (remapped to portable keys)
-  for (const [origNodeId, pos] of Object.entries(workspace.docBoardPositions ?? {})) {
-    const mapped = docNodeKeyMap.get(origNodeId);
-    if (mapped) {
-      pack.docBoardPositions![mapped] = { x: Math.round(pos.x), y: Math.round(pos.y) };
-    }
-  }
 
   return pack;
 }
@@ -345,9 +280,6 @@ export interface ParsedMapPack {
     sketches?: SketchStroke[];
   }>;
   learnFirst: Array<{ first: string; then: string }>;
-  boardDocs: Array<{ key: string; resourceKey: string | null; title: string; url: string; note?: string }>;
-  docLinks: Array<{ fromId: string; toId: string; label?: string }>;
-  docBoardPositions: Record<string, DocBoardPosition>;
   pdfs: ParsedMapPackPdf[];
 }
 
@@ -430,9 +362,6 @@ export function readMapPack(raw: unknown): MapPackReadResult {
     subjects: [],
     resources: [],
     learnFirst: [],
-    boardDocs: [],
-    docLinks: [],
-    docBoardPositions: {},
     pdfs: [],
   };
 
@@ -467,7 +396,6 @@ export function readMapPack(raw: unknown): MapPackReadResult {
   }
 
   const resourceKeys = new Set<string>();
-  const validDocNodeKeys = new Set<string>();
 
   for (const item of lists.resources as unknown[]) {
     const r = asRecord(item);
@@ -502,7 +430,6 @@ export function readMapPack(raw: unknown): MapPackReadResult {
           return;
         }
         const linkKey = cleanKey(l?.id) ?? `lnk-${idx + 1}`;
-        validDocNodeKeys.add(`ext:${key}:${linkKey}`);
         links.push({ key: linkKey, title: cleanName(l?.title) ?? new URL(url).hostname, url });
       });
     }
@@ -563,34 +490,6 @@ export function readMapPack(raw: unknown): MapPackReadResult {
     pack.learnFirst.push({ first, then });
   }
 
-  // Board docs (v3+)
-  if (Array.isArray(obj.boardDocs)) {
-    const seenBoardKeys = new Set<string>();
-    for (const item of obj.boardDocs.slice(0, LIMITS.boardDocs)) {
-      const d = asRecord(item);
-      const url =
-        typeof d?.url === 'string' && /^https?:\/\//i.test(d.url.trim())
-          ? normalizeExternalUrl(d.url)
-          : null;
-      const key = cleanKey(d?.id);
-      if (!d || !url || !key || seenBoardKeys.has(key)) {
-        skipped += 1;
-        continue;
-      }
-      seenBoardKeys.add(key);
-      const rawResKey = cleanKey(d.resourceId);
-      const resourceKey = rawResKey && resourceKeys.has(rawResKey) ? rawResKey : null;
-      validDocNodeKeys.add(`doc:${key}`);
-      pack.boardDocs.push({
-        key,
-        resourceKey,
-        title: cleanName(d.title) ?? new URL(url).hostname,
-        url,
-        ...(typeof d.note === 'string' && d.note.trim() ? { note: d.note.trim().slice(0, 500) } : {}),
-      });
-    }
-  }
-
   // Embedded PDFs (v3+)
   if (Array.isArray(obj.pdfs)) {
     const seenPdfKeys = new Set<string>();
@@ -619,7 +518,6 @@ export function readMapPack(raw: unknown): MapPackReadResult {
         continue;
       }
       seenPdfKeys.add(key);
-      validDocNodeKeys.add(`pdf:${key}`);
       const pages: PdfPageText[] = Array.isArray(p.pages)
         ? p.pages
             .slice(0, LIMITS.maxPagesPerPdf)
@@ -649,52 +547,10 @@ export function readMapPack(raw: unknown): MapPackReadResult {
     }
   }
 
-  // Doc-to-doc links (v3+)
-  if (Array.isArray(obj.docLinks)) {
-    for (const item of obj.docLinks.slice(0, LIMITS.docLinks)) {
-      const l = asRecord(item);
-      const fromId = cleanKey(l?.fromId);
-      const toId = cleanKey(l?.toId);
-      if (
-        !fromId ||
-        !toId ||
-        fromId === toId ||
-        !validDocNodeKeys.has(fromId) ||
-        !validDocNodeKeys.has(toId)
-      ) {
-        skipped += 1;
-        continue;
-      }
-      pack.docLinks.push({
-        fromId,
-        toId,
-        ...(typeof l?.label === 'string' && l.label.trim() ? { label: l.label.trim().slice(0, 80) } : {}),
-      });
-    }
-  }
-
-  // Board positions (v3+)
-  const rawPos = asRecord(obj.docBoardPositions);
-  if (rawPos) {
-    for (const [k, val] of Object.entries(rawPos)) {
-      if (!validDocNodeKeys.has(k)) continue;
-      const p = asRecord(val);
-      if (
-        p &&
-        typeof p.x === 'number' &&
-        Number.isFinite(p.x) &&
-        typeof p.y === 'number' &&
-        Number.isFinite(p.y)
-      ) {
-        pack.docBoardPositions[k] = { x: Math.round(p.x), y: Math.round(p.y) };
-      }
-    }
-  }
-
   return { ok: true, pack, skipped };
 }
 
-/** Counts for the import/share preview. */
+/** Counts for the import/export preview. */
 export function summarizeMapPack(pack: ParsedMapPack) {
   const notesCount = pack.resources.filter((r) => r.notes.trim().length > 0).length;
   const externalLinks = pack.resources.reduce((sum, r) => sum + r.links.length, 0);
@@ -705,9 +561,7 @@ export function summarizeMapPack(pack: ParsedMapPack) {
     learnFirst: pack.learnFirst.length,
     notes: notesCount,
     externalLinks,
-    docLinks: pack.docLinks.length,
-    boardDocs: pack.boardDocs.length,
-    totalLinks: externalLinks + pack.boardDocs.length + pack.docLinks.length,
+    totalLinks: externalLinks,
     pdfs: pack.pdfs.length,
   };
 }
@@ -728,16 +582,13 @@ export interface MaterializedMapPack {
   subjects: SubjectNodeRecord[];
   resources: ResourceNodeRecord[];
   learnFirstLinks: LearnFirstLink[];
-  boardDocs: BoardDocRecord[];
-  docLinks: DocumentLinkRecord[];
-  docBoardPositions: Record<string, DocBoardPosition>;
   pdfsToRestore: ResourcePdfStoredRecord[];
   droppedLinks: number;
 }
 
 /**
- * Turns a checked shared map into a new map with fresh ids, restoring notes, doc links,
- * board cards, layout positions, and embedded PDFs while starting personal study progress clean.
+ * Turns a checked shared map into a new map with fresh ids, restoring notes, sketches,
+ * external links, and embedded PDFs while starting personal study progress clean.
  */
 export function materializeMapPack(
   pack: ParsedMapPack,
@@ -755,7 +606,6 @@ export function materializeMapPack(
   const skillIdOfKey = new Map<string, string>();
   const subjectOfKey = new Map<string, SubjectNodeRecord>();
   const resourceOfKey = new Map<string, ResourceNodeRecord>();
-  const docNodeIdOfPackKey = new Map<string, string>();
 
   const skills = pack.skills.map((s): SkillNodeRecord => {
     const id = makeId('sk');
@@ -776,16 +626,12 @@ export function materializeMapPack(
     const id = makeId('res');
     nodeIdOfKey.set(r.key, makeResourceNodeId(id));
     const subject = subjectOfKey.get(r.parentKey);
-    const links = r.links.map((l) => {
-      const linkId = makeId('lnk');
-      docNodeIdOfPackKey.set(`ext:${r.key}:${l.key}`, `ext:${id}:${linkId}`);
-      return {
-        id: linkId,
-        title: l.title,
-        url: l.url,
-        kind: inferLinkKind(l.url),
-      };
-    });
+    const links = r.links.map((l) => ({
+      id: makeId('lnk'),
+      title: l.title,
+      url: l.url,
+      kind: inferLinkKind(l.url),
+    }));
     const record: ResourceNodeRecord = {
       id,
       tabId: tab.id,
@@ -806,28 +652,11 @@ export function materializeMapPack(
     return record;
   });
 
-  const boardDocs: BoardDocRecord[] = pack.boardDocs.map((d) => {
-    const id = makeId('bdoc');
-    docNodeIdOfPackKey.set(`doc:${d.key}`, `doc:${id}`);
-    const linkedRes = d.resourceKey ? resourceOfKey.get(d.resourceKey) : undefined;
-    return {
-      id,
-      tabId: tab.id,
-      resourceId: linkedRes?.id ?? null,
-      title: d.title,
-      url: d.url,
-      kind: inferLinkKind(d.url),
-      ...(d.note ? { note: d.note } : {}),
-      createdAt: nowIso,
-    };
-  });
-
   const pdfsToRestore: ResourcePdfStoredRecord[] = [];
   for (const p of pack.pdfs) {
     const res = resourceOfKey.get(p.resourceKey);
     if (!res) continue;
     const id = makeId('pdf');
-    docNodeIdOfPackKey.set(`pdf:${p.key}`, `pdf:${id}`);
     const pdfData = p.data.buffer.slice(p.data.byteOffset, p.data.byteOffset + p.data.byteLength) as ArrayBuffer;
     pdfsToRestore.push({
       id,
@@ -842,28 +671,6 @@ export function materializeMapPack(
       pages: p.pages,
       pdfData,
     });
-  }
-
-  const docLinks: DocumentLinkRecord[] = [];
-  for (const l of pack.docLinks) {
-    const fromId = docNodeIdOfPackKey.get(l.fromId);
-    const toId = docNodeIdOfPackKey.get(l.toId);
-    if (fromId && toId && fromId !== toId) {
-      docLinks.push({
-        id: makeId('dlnk'),
-        tabId: tab.id,
-        fromId,
-        toId,
-        ...(l.label ? { label: l.label } : {}),
-        createdAt: nowIso,
-      });
-    }
-  }
-
-  const docBoardPositions: Record<string, DocBoardPosition> = {};
-  for (const [k, pos] of Object.entries(pack.docBoardPositions)) {
-    const mapped = docNodeIdOfPackKey.get(k);
-    if (mapped) docBoardPositions[mapped] = pos;
   }
 
   const candidates: LearnFirstLink[] = pack.learnFirst.map((l) => ({
@@ -882,9 +689,6 @@ export function materializeMapPack(
     subjects,
     resources,
     learnFirstLinks: links,
-    boardDocs,
-    docLinks,
-    docBoardPositions,
     pdfsToRestore,
     droppedLinks: dropped,
   };

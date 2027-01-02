@@ -6,14 +6,16 @@ import { defineConfig, type Plugin } from 'vite';
 // because the Vite dev server needs inline scripts for hot reload.
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
-  "script-src 'self' https://apis.google.com https://accounts.google.com",
+  "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https://*.googleusercontent.com",
+  "img-src 'self' data: blob:",
   "font-src 'self' data:",
   "worker-src 'self' blob:",
-  "frame-src 'self' https://*.firebaseapp.com https://accounts.google.com",
-  "connect-src 'self' data: blob: https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com",
+  "frame-src 'self'",
+  "connect-src 'self' data: blob:",
   "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
 ].join('; ');
 
 function contentSecurityPolicy(): Plugin {

@@ -3,32 +3,26 @@ import type {
   GraphSubMode,
   PageKeywordMatch,
   ResourcePdfIndexRecord,
-  StudyEffort,
   ThemeMode,
   TimeLogDocContext,
 } from './types/lamca';
-import { makeResourceNodeId } from './lib/masteryEngine';
 import { analyzeLearningPath, buildTopicIndex, selectContinueLearning } from './lib/learnFirst';
 import {
   buildRecallMergedNotes,
   getDueRecallTopics,
   getEarlyPracticeRecallTopics,
 } from './lib/recallEngine';
-import { desktopApi } from './lib/desktop';
+import { desktopApi, isElectronDesktop } from './lib/desktop';
 import { getSettings, updateSettings } from './lib/settings';
 import { IS_MAC } from './lib/platform';
-import { COUNTDOWN_MINUTES } from './lib/timer';
 import { useWorkspaceStore } from './hooks/useWorkspaceStore';
-import { useStudyTimer } from './hooks/useStudyTimer';
 import { useDocumentLibrary, type PdfAttachTarget } from './hooks/useDocumentLibrary';
+import { DesktopRequiredScreen } from './components/DesktopRequiredScreen';
 import { TopBar } from './components/TopBar';
 import { KnowledgeGraphView } from './components/KnowledgeGraphView';
-import { MiniTimerBar } from './components/MiniTimerBar';
-import { UnaidedDrillModal } from './components/UnaidedDrillModal';
 import { AddSkillModal } from './components/AddSkillModal';
 import {
   PdfPageViewerModal,
-  type LinkedDocJumpItem,
   type PdfReassignOption,
 } from './components/PdfPageViewerModal';
 import { BackupModal } from './components/BackupModal';
@@ -62,9 +56,8 @@ function isEditingText(): boolean {
   return false;
 }
 
-export default function App() {
+function DesktopApp() {
   const store = useWorkspaceStore();
-  const timer = useStudyTimer();
   const docLib = useDocumentLibrary(store.activeTab.id);
   const desktop = desktopApi();
 
@@ -78,18 +71,6 @@ export default function App() {
     setTheme((prev) => {
       const next: ThemeMode = prev === 'paper' ? 'sketchbook' : 'paper';
       updateSettings({ theme: next }, { now: true });
-      return next;
-    });
-  }, []);
-
-  // Hide ticking timer clock numbers (persisted setting)
-  const [hideTimerClock, setHideTimerClock] = useState<boolean>(
-    () => getSettings().hideTimerClock ?? false
-  );
-  const handleToggleHideTimerClock = useCallback(() => {
-    setHideTimerClock((prev) => {
-      const next = !prev;
-      updateSettings({ hideTimerClock: next }, { now: true });
       return next;
     });
   }, []);
@@ -218,36 +199,12 @@ export default function App() {
     [allResourceMoveOptions]
   );
 
-  const totalDocumentCount = useMemo(() => {
-    const extLinks = store.activeResources.reduce((sum, r) => sum + r.links.length, 0);
-    return docLib.documents.length + store.activeBoardDocs.length + extLinks;
-  }, [docLib.documents.length, store.activeBoardDocs.length, store.activeResources]);
-
-  const timerResource = useMemo(
-    () =>
-      timer.session
-        ? store.workspace.resources.find((r) => r.id === timer.session?.resourceId) ?? null
-        : null,
-    [timer.session, store.workspace.resources]
-  );
-
-  const timerContext = useMemo(() => {
-    if (!timerResource) return { skillName: '', subjectName: null };
-    const sub = store.workspace.subjects.find((s) => s.id === timerResource.subjectId);
-    const sk = store.workspace.skills.find((k) => k.id === timerResource.skillId);
-    return {
-      skillName: sk?.name ?? '',
-      subjectName: sub?.name ?? null,
-    };
-  }, [timerResource, store.workspace.subjects, store.workspace.skills]);
-
   /** Picks the active/recent doc context for a Resource so Calendar sessions can resume there. */
   const resolveDocContextForResource = useCallback(
     (resourceId: string): TimeLogDocContext | undefined => {
       const res = store.workspace.resources.find((r) => r.id === resourceId);
       if (!res) return undefined;
 
-      // Prefer the currently open PDF if it belongs to this Resource
       if (openPdf && (openPdf.resourceId === resourceId || openPdf.doc.resourceId === resourceId)) {
         return {
           docId: openPdf.doc.id,
@@ -255,7 +212,6 @@ export default function App() {
           pageNumber: openPdf.doc.lastPageNumber ?? openPdf.pageNumber ?? 1,
         };
       }
-      // Next prefer the Resource's lastDocId PDF
       if (res.lastDocId) {
         const lastDoc = docLib.documents.find((d) => d.id === res.lastDocId);
         if (lastDoc) {
@@ -266,7 +222,6 @@ export default function App() {
           };
         }
       }
-      // Next any PDF attached to this Resource
       const attachedPdf = docLib.documents.find((d) => d.resourceId === resourceId);
       if (attachedPdf) {
         return {
@@ -275,7 +230,6 @@ export default function App() {
           pageNumber: attachedPdf.lastPageNumber ?? 1,
         };
       }
-      // Fallback: first external web link on the Resource
       if (res.links.length > 0) {
         return {
           docTitle: res.links[0].title,
@@ -287,13 +241,6 @@ export default function App() {
     [store.workspace.resources, openPdf, docLib.documents]
   );
 
-  const timerCheckedRef = useRef(false);
-  useEffect(() => {
-    if (timerCheckedRef.current) return;
-    timerCheckedRef.current = true;
-    if (timer.session && !timerResource) timer.clearSession();
-  }, [timer, timerResource]);
-
   const { setAsideOrphans } = docLib;
   const orphansCheckedRef = useRef(false);
   useEffect(() => {
@@ -304,72 +251,6 @@ export default function App() {
     const ids = new Set(store.workspace.resources.map((r) => r.id));
     setAsideOrphans(ids).catch((err) => console.error('Lamca could not tidy up PDFs.', err));
   }, [setAsideOrphans, store.startupReport.kind, store.workspace.resources]);
-
-  const preserveShortScratchpad = useCallback(
-    (resourceId: string, resourceName: string, rawScratchpad: string) => {
-      const trimmed = rawScratchpad.trim();
-      if (!trimmed) return;
-      store.appendResourceNote(resourceId, trimmed);
-      setInfoToast(`Saved your scratchpad notes to "${resourceName}".`);
-    },
-    [store]
-  );
-
-  const handleStartTimer = useCallback(
-    (resourceId: string) => {
-      const res = store.workspace.resources.find((r) => r.id === resourceId);
-      if (!res) return;
-      const current = timer.session;
-      if (current && current.resourceId === res.id && !timer.isCountdownComplete) {
-        timer.resume();
-        return;
-      }
-      if (current && timerResource) {
-        const mins = Math.round(timer.elapsedSeconds / 60);
-        const source = current.mode === 'stopwatch' ? 'stopwatch' : 'timer';
-        const note = current.scratchpad.trim().slice(0, 140);
-        if (mins > 0) {
-          store.logResourceTime(timerResource.id, mins, source, note, {
-            announce: true,
-            docContext: resolveDocContextForResource(timerResource.id),
-          });
-        } else {
-          preserveShortScratchpad(timerResource.id, timerResource.name, current.scratchpad);
-        }
-      }
-      timer.startSession({ resourceId: res.id, tabId: res.tabId, mode: 'stopwatch' });
-    },
-    [store, timer, timerResource, resolveDocContextForResource, preserveShortScratchpad]
-  );
-
-  const handleFinishMiniTimer = useCallback(() => {
-    if (!timer.session || !timerResource) return;
-    const mins = Math.round(timer.elapsedSeconds / 60);
-    const source = timer.session.mode === 'stopwatch' ? 'stopwatch' : 'timer';
-    const note = timer.session.scratchpad.trim().slice(0, 140);
-    if (mins > 0) {
-      store.logResourceTime(timerResource.id, mins, source, note, {
-        announce: true,
-        docContext: resolveDocContextForResource(timerResource.id),
-      });
-    } else {
-      preserveShortScratchpad(timerResource.id, timerResource.name, timer.session.scratchpad);
-    }
-    timer.clearSession();
-  }, [timer, timerResource, store, resolveDocContextForResource, preserveShortScratchpad]);
-
-  const handleLogFocusStudio = useCallback(
-    (durationMinutes: number, note: string, effort?: StudyEffort) => {
-      if (!timer.session || !timerResource) return;
-      const source = timer.session.mode === 'stopwatch' ? 'stopwatch' : 'timer';
-      store.logResourceTime(timerResource.id, durationMinutes, source, note, {
-        effort,
-        docContext: resolveDocContextForResource(timerResource.id),
-      });
-      timer.clearSession();
-    },
-    [timer, timerResource, store, resolveDocContextForResource]
-  );
 
   const handleOpenPdfPage = useCallback(
     (
@@ -387,57 +268,6 @@ export default function App() {
     },
     [store]
   );
-
-  // Linked docs shown inside PdfPageViewerModal
-  const linkedDocsForOpenPdf = useMemo<LinkedDocJumpItem[]>(() => {
-    if (!openPdf) return [];
-    const pdfNodeId = `pdf:${openPdf.doc.id}`;
-    const items: LinkedDocJumpItem[] = [];
-
-    for (const link of store.activeDocLinks) {
-      if (link.fromId !== pdfNodeId && link.toId !== pdfNodeId) continue;
-      const otherId = link.fromId === pdfNodeId ? link.toId : link.fromId;
-      if (otherId.startsWith('pdf:')) {
-        const targetId = otherId.slice(4);
-        const targetDoc = docLib.documents.find((d) => d.id === targetId);
-        if (targetDoc) {
-          items.push({
-            id: link.id,
-            title: targetDoc.fileName,
-            label: link.label,
-            kind: 'pdf',
-            doc: targetDoc,
-          });
-        }
-      } else if (otherId.startsWith('doc:')) {
-        const targetId = otherId.slice(4);
-        const bdoc = store.activeBoardDocs.find((d) => d.id === targetId);
-        if (bdoc) {
-          items.push({
-            id: link.id,
-            title: bdoc.title,
-            label: link.label,
-            kind: 'external',
-            url: bdoc.url,
-          });
-        }
-      } else if (otherId.startsWith('ext:')) {
-        const [, resId, lnkId] = otherId.split(':');
-        const res = store.activeResources.find((r) => r.id === resId);
-        const lnk = res?.links.find((l) => l.id === lnkId);
-        if (lnk) {
-          items.push({
-            id: link.id,
-            title: lnk.title,
-            label: link.label,
-            kind: 'external',
-            url: lnk.url,
-          });
-        }
-      }
-    }
-    return items;
-  }, [openPdf, store.activeDocLinks, store.activeBoardDocs, store.activeResources, docLib.documents]);
 
   // --- PDFs: attaching, reassigning, and removing with undo ---
   const {
@@ -531,7 +361,6 @@ export default function App() {
       const removed = await trashDocument(docId);
       if (!removed) return null;
       setOpenPdf((current) => (current?.doc.id === docId ? null : current));
-      // Record both PDF trash/untrash AND Docs Board docLinks/positions/lastDocId removal in one undo entry
       store.cleanupPdfReferences(docId, `Removed "${removed.fileName}"`, {
         undo: () => untrashDocument(removed),
         redo: async () => {
@@ -731,20 +560,7 @@ export default function App() {
     [store, pdfEffectsFor]
   );
 
-  const handleSwitchTimerPreset = useCallback(
-    (mode: 'stopwatch' | 'countdown', presetMinutes?: number) => {
-      const switched = timer.setModeAndPreset(mode, presetMinutes);
-      if (!switched && mode === 'countdown') {
-        const limit = presetMinutes ?? COUNTDOWN_MINUTES;
-        setInfoToast(
-          `You already studied past ${limit}m — staying in stopwatch mode so your elapsed time isn't lost.`
-        );
-      }
-    },
-    [timer]
-  );
-
-  // --- Undo and redo ---
+  // --- Undo and redo (up to 10 steps) ---
   const { undo, redo } = store;
   const runHistoryCommand = useCallback(
     (kind: 'undo' | 'redo') => {
@@ -785,8 +601,6 @@ export default function App() {
     });
   }, [desktop, runHistoryCommand, openTutorial]);
 
-  const hasDockedTimer = Boolean(timer.session && !timer.session.expanded && timerResource);
-
   return (
     <div className="h-screen bg-[var(--bg-canvas)] text-[var(--ink-primary)] flex flex-col overflow-hidden">
       <TopBar
@@ -794,7 +608,7 @@ export default function App() {
         activeTabId={store.activeTab.id}
         subMode={subMode}
         onChangeSubMode={setSubMode}
-        documentCount={totalDocumentCount}
+        documentCount={docLib.documents.length}
         theme={theme}
         onToggleTheme={handleToggleTheme}
         continueRec={continueRec}
@@ -807,13 +621,9 @@ export default function App() {
         onRenameTab={store.renameTab}
         onDeleteTab={(tabId) => deleteWithPdfs('tab', tabId)}
         onJumpToContinue={(rec) => requestNodeFocus(rec.nodeId)}
-        onResumeContinueTimer={(rec) => {
-          requestNodeFocus(rec.nodeId);
-          handleStartTimer(rec.resource.id);
-        }}
         showAddSkill={store.workspace.skills.some((s) => s.tabId === store.activeTab.id)}
         onOpenAddSkill={() => setAddSkillOpen(true)}
-        onOpenShare={() => setMapPack({ mode: 'hub' })}
+        onOpenShare={() => setMapPack({ mode: 'export' })}
         canUndo={store.canUndo}
         canRedo={store.canRedo}
         undoLabel={store.undoLabel}
@@ -840,28 +650,12 @@ export default function App() {
           skills={store.workspace.skills}
           subjects={store.workspace.subjects}
           resources={store.workspace.resources}
-          boardDocs={store.activeBoardDocs}
-          docLinks={store.activeDocLinks}
-          docBoardPositions={store.workspace.docBoardPositions}
           pdfDocs={docLib.documents}
-          pdfLoading={docLib.loading}
           pdfTextsLoading={docLib.textsLoading}
           onNeedPdfText={docLib.loadTexts}
           pdfUploadProgress={docLib.uploadProgress}
           pdfError={docLib.uploadError}
           pdfNotice={docLib.uploadNotice}
-          hasDockedTimer={hasDockedTimer}
-          hideTimerClock={hideTimerClock}
-          onToggleHideTimerClock={handleToggleHideTimerClock}
-          activeTimer={
-            timer.session && timerResource
-              ? {
-                  resourceId: timerResource.id,
-                  running: timer.isRunning,
-                  elapsedSeconds: timer.elapsedSeconds,
-                }
-              : null
-          }
           allResourceOptions={allResourceMoveOptions}
           externalFocusNodeRequest={focusNodeRequest}
           topicIndex={topicIndex}
@@ -895,66 +689,12 @@ export default function App() {
           onLogResourceTime={(resId, mins, source, note, opts) =>
             store.logResourceTime(resId, mins, source, note, {
               ...opts,
-              docContext: resolveDocContextForResource(resId),
+              docContext: opts?.docContext ?? resolveDocContextForResource(resId),
             })
           }
-          onUpdateTimeLogEffort={store.updateTimeLogEffort}
           onRemoveResourceTimeLog={store.removeResourceTimeLog}
-          onAddBoardDoc={store.addBoardDoc}
-          onRemoveBoardDoc={store.removeBoardDoc}
-          onAddDocLink={store.addDocLink}
-          onRemoveDocLink={store.removeDocLink}
-          onMoveDocCard={store.setDocBoardPosition}
-          onTidyDocLayout={store.setDocBoardPositionsBatch}
-          onStartTimer={handleStartTimer}
-          onStopTimer={handleFinishMiniTimer}
         />
       </main>
-
-      <MiniTimerBar
-        session={timer.session}
-        resource={timerResource}
-        elapsedSeconds={timer.elapsedSeconds}
-        remainingSeconds={timer.remainingSeconds}
-        isRunning={timer.isRunning}
-        hideTimerClock={hideTimerClock}
-        onToggleHideTimerClock={handleToggleHideTimerClock}
-        onPause={timer.pause}
-        onResume={timer.resume}
-        onExpand={() => timer.setExpanded(true)}
-        onCountdown={() => handleSwitchTimerPreset('countdown', COUNTDOWN_MINUTES)}
-        onCountUp={() => handleSwitchTimerPreset('stopwatch')}
-        onFinishAndLog={handleFinishMiniTimer}
-        onDiscard={timer.clearSession}
-        onJumpToResource={() => {
-          if (!timerResource) return;
-          if (timerResource.tabId !== store.activeTab.id) {
-            store.setActiveTabId(timerResource.tabId);
-          }
-          requestNodeFocus(makeResourceNodeId(timerResource.id));
-        }}
-      />
-
-      <UnaidedDrillModal
-        session={timer.session}
-        resource={timerResource}
-        skillName={timerContext.skillName}
-        subjectName={timerContext.subjectName}
-        elapsedSeconds={timer.elapsedSeconds}
-        remainingSeconds={timer.remainingSeconds}
-        isRunning={timer.isRunning}
-        hideTimerClock={hideTimerClock}
-        onToggleHideTimerClock={handleToggleHideTimerClock}
-        onPause={timer.pause}
-        onResume={timer.resume}
-        onReset={timer.reset}
-        onSwitchPreset={handleSwitchTimerPreset}
-        onMinimize={() => timer.setExpanded(false)}
-        onScratchpadChange={timer.setScratchpad}
-        onRevealNotes={timer.revealNotes}
-        onDiscard={timer.clearSession}
-        onLogTime={handleLogFocusStudio}
-      />
 
       <AddSkillModal
         open={addSkillOpen}
@@ -972,7 +712,6 @@ export default function App() {
         initialPage={openPdf?.pageNumber ?? 1}
         keyword={openPdf?.keyword}
         matchedPages={openPdf?.matchedPages}
-        linkedDocs={linkedDocsForOpenPdf}
         resource={
           openPdf?.resourceId
             ? store.workspace.resources.find((r) => r.id === openPdf.resourceId) ?? null
@@ -983,15 +722,6 @@ export default function App() {
         allResourceOptions={pdfViewerReassignOptions}
         loadBinary={docLib.loadDocumentBinary}
         onPageChange={handlePdfPageChange}
-        onOpenLinkedPdf={(nextDoc) =>
-          handleOpenPdfPage(
-            nextDoc,
-            nextDoc.lastPageNumber ?? 1,
-            undefined,
-            [],
-            nextDoc.resourceId
-          )
-        }
         onCaptureNote={
           openPdf?.resourceId
             ? (formattedNote) => store.appendResourceNote(openPdf.resourceId!, formattedNote)
@@ -1086,4 +816,11 @@ export default function App() {
       )}
     </div>
   );
+}
+
+export default function App() {
+  if (!isElectronDesktop()) {
+    return <DesktopRequiredScreen />;
+  }
+  return <DesktopApp />;
 }

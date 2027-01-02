@@ -25,7 +25,6 @@ import type {
 } from '../types/lamca';
 import type { RecallQueueItem } from '../lib/recallEngine';
 import type { OpenedPdfHandle } from '../lib/pdfProcessor';
-import { NotesVoiceToolbar } from './NotesVoiceToolbar';
 import { NotebookSketchpad } from './NotebookSketchpad';
 
 interface RecallQueueModalProps {
@@ -326,13 +325,6 @@ export const RecallQueueModal: React.FC<RecallQueueModalProps> = ({
     moveToIndex(currentIdx + 1);
   };
 
-  const handleAppendTranscript = (transcript: string) => {
-    setRecallNotes((prev) => {
-      const base = prev.trimEnd();
-      return base ? `${base}\n${transcript}` : transcript;
-    });
-  };
-
   const selectedPdf =
     currentItem?.pdfs.find((d) => d.id === activeSourceTab) ?? null;
 
@@ -534,12 +526,6 @@ export const RecallQueueModal: React.FC<RecallQueueModalProps> = ({
                     Write down key ideas, definitions, steps, or sketch diagrams from memory before checking your real PDFs and notes side-by-side.
                   </p>
                 </div>
-
-                <NotesVoiceToolbar
-                  notesText={recallNotes}
-                  contextKey={`recall-${currentItem.resource.id}`}
-                  onAppendTranscript={handleAppendTranscript}
-                />
 
                 <textarea
                   data-testid="recall-notes-textarea"

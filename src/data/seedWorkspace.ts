@@ -1,4 +1,4 @@
-import type { WorkspaceData } from '../types/lamca';
+import type { SketchStroke, WorkspaceData } from '../types/lamca';
 
 /**
  * A blank start for new learners: one empty map, ready for their first Skill.
@@ -19,9 +19,6 @@ export function createBlankWorkspace(): WorkspaceData {
     subjects: [],
     resources: [],
     learnFirstLinks: [],
-    docLinks: [],
-    boardDocs: [],
-    docBoardPositions: {},
   };
 }
 
@@ -32,12 +29,86 @@ function daysAgoIso(daysAgo: number, hour = 15, minute = 20): string {
   return d.toISOString();
 }
 
+const SAMPLE_CHECK_MARK: SketchStroke[] = [
+  {
+    id: 'mk-check-1',
+    tool: 'pen',
+    color: 'sage',
+    width: 3.5,
+    points: [
+      { x: 0.2, y: 0.56 },
+      { x: 0.38, y: 0.76 },
+      { x: 0.56, y: 0.48 },
+      { x: 0.82, y: 0.22 },
+    ],
+  },
+];
+
+const SAMPLE_STAR_MARK: SketchStroke[] = [
+  {
+    id: 'mk-star-1',
+    tool: 'pen',
+    color: 'amber',
+    width: 3.2,
+    points: [
+      { x: 0.5, y: 0.14 },
+      { x: 0.62, y: 0.78 },
+      { x: 0.2, y: 0.38 },
+      { x: 0.82, y: 0.38 },
+      { x: 0.34, y: 0.78 },
+      { x: 0.5, y: 0.14 },
+    ],
+  },
+];
+
+const SAMPLE_RING_MARK: SketchStroke[] = [
+  {
+    id: 'mk-ring-1',
+    tool: 'pen',
+    color: 'blue',
+    width: 3.2,
+    points: [
+      { x: 0.54, y: 0.18 },
+      { x: 0.78, y: 0.32 },
+      { x: 0.8, y: 0.64 },
+      { x: 0.52, y: 0.82 },
+      { x: 0.24, y: 0.66 },
+      { x: 0.24, y: 0.32 },
+      { x: 0.56, y: 0.18 },
+    ],
+  },
+];
+
+const SAMPLE_SLASH_MARK: SketchStroke[] = [
+  {
+    id: 'mk-slash-1',
+    tool: 'highlighter',
+    color: 'coral',
+    width: 4,
+    points: [
+      { x: 0.18, y: 0.68 },
+      { x: 0.48, y: 0.52 },
+      { x: 0.84, y: 0.34 },
+    ],
+  },
+  {
+    id: 'mk-slash-2',
+    tool: 'pen',
+    color: 'ink',
+    width: 3,
+    points: [
+      { x: 0.22, y: 0.56 },
+      { x: 0.42, y: 0.74 },
+      { x: 0.78, y: 0.26 },
+    ],
+  },
+];
+
 /**
  * A warm, realistic sample study map so students can explore the 3D doodle map,
- * free-flowing doc links, and study calendar in one click.
+ * PDF Search, and Draw-to-Mark Study Calendar in one click.
  */
 export function createSampleWorkspace(): WorkspaceData {
-  const nowIso = new Date().toISOString();
   const tabId = 'tab-sample';
 
   return {
@@ -72,8 +143,8 @@ export function createSampleWorkspace(): WorkspaceData {
             id: 'tlog-s1',
             timestamp: daysAgoIso(5, 16, 15),
             durationMinutes: 45,
-            source: 'timer',
-            effort: 'steady',
+            source: 'drawn',
+            sketchMark: SAMPLE_CHECK_MARK,
             note: 'Sketched the 10-step glycolysis cycle from memory',
             docContext: {
               docTitle: 'Khan Academy — Glycolysis Overview',
@@ -84,8 +155,8 @@ export function createSampleWorkspace(): WorkspaceData {
             id: 'tlog-s2',
             timestamp: daysAgoIso(2, 18, 30),
             durationMinutes: 40,
-            source: 'timer',
-            effort: 'deep',
+            source: 'drawn',
+            sketchMark: SAMPLE_RING_MARK,
             note: 'Reviewed energy investment vs payoff phase',
             docContext: {
               docTitle: 'Khan Academy — Glycolysis Overview',
@@ -120,8 +191,8 @@ export function createSampleWorkspace(): WorkspaceData {
             id: 'tlog-s3',
             timestamp: daysAgoIso(0, 14, 10),
             durationMinutes: 60,
-            source: 'timer',
-            effort: 'deep',
+            source: 'drawn',
+            sketchMark: SAMPLE_STAR_MARK,
             note: 'Traced carbons from Acetyl-CoA through oxaloacetate',
             docContext: {
               docTitle: 'OpenStax Biology — Citric Acid Cycle',
@@ -157,7 +228,6 @@ export function createSampleWorkspace(): WorkspaceData {
             timestamp: daysAgoIso(4, 11, 0),
             durationMinutes: 15,
             source: 'manual',
-            effort: 'light',
             note: 'Quick skim of active vs passive diffusion',
           },
         ],
@@ -180,8 +250,8 @@ export function createSampleWorkspace(): WorkspaceData {
             id: 'tlog-s5',
             timestamp: daysAgoIso(1, 19, 45),
             durationMinutes: 35,
-            source: 'timer',
-            effort: 'steady',
+            source: 'drawn',
+            sketchMark: SAMPLE_SLASH_MARK,
             note: 'Ratio test vs comparison test practice',
             docContext: {
               docTitle: 'Paul’s Online Math Notes — Convergence Tests',
@@ -192,8 +262,7 @@ export function createSampleWorkspace(): WorkspaceData {
             id: 'tlog-s6',
             timestamp: daysAgoIso(0, 10, 15),
             durationMinutes: 20,
-            source: 'stopwatch',
-            effort: 'steady',
+            source: 'manual',
             note: 'Morning drill on alternating series',
             docContext: {
               docTitle: 'Paul’s Online Math Notes — Convergence Tests',
@@ -254,50 +323,5 @@ export function createSampleWorkspace(): WorkspaceData {
         createdAt: daysAgoIso(11, 10, 30),
       },
     ],
-    boardDocs: [
-      {
-        id: 'bdoc-formula',
-        tabId,
-        resourceId: null,
-        title: 'Final Exam Formula & Diagram Hub',
-        url: 'https://en.wikipedia.org/wiki/Cellular_respiration',
-        kind: 'article',
-        note: 'Master overview connecting biology pathways to lecture sheets',
-        createdAt: daysAgoIso(6, 12, 0),
-      },
-    ],
-    docLinks: [
-      {
-        id: 'dlnk-1',
-        tabId,
-        fromId: 'ext:res-atp:lnk-glyco',
-        toId: 'ext:res-krebs:lnk-krebs',
-        label: 'pyruvate feeds into',
-        createdAt: daysAgoIso(3, 14, 0),
-      },
-      {
-        id: 'dlnk-2',
-        tabId,
-        fromId: 'doc:bdoc-formula',
-        toId: 'ext:res-atp:lnk-glyco',
-        label: 'chapter 7 summary',
-        createdAt: daysAgoIso(3, 14, 5),
-      },
-      {
-        id: 'dlnk-3',
-        tabId,
-        fromId: 'ext:res-conv:lnk-paul',
-        toId: 'ext:res-taylor:lnk-3b1b',
-        label: 'radius of convergence',
-        createdAt: daysAgoIso(1, 20, 0),
-      },
-    ],
-    docBoardPositions: {
-      'doc:bdoc-formula': { x: 64, y: 120 },
-      'ext:res-atp:lnk-glyco': { x: 492, y: 88 },
-      'ext:res-krebs:lnk-krebs': { x: 924, y: 126 },
-      'ext:res-conv:lnk-paul': { x: 224, y: 344 },
-      'ext:res-taylor:lnk-3b1b': { x: 684, y: 356 },
-    },
   };
 }

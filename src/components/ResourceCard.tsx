@@ -3,14 +3,10 @@ import {
   ArrowLeftRight,
   Bookmark,
   BookOpen,
-  Eye,
-  EyeOff,
   ExternalLink,
   FileText,
   Link2,
   Loader2,
-  Play,
-  Square,
   Trash2,
   Upload,
   X,
@@ -20,25 +16,19 @@ import type {
   ResourceNodeRecord,
   ResourcePdfIndexRecord,
   SketchStroke,
-  StudyEffort,
+  ThemeMode,
   TimeLogSource,
 } from '../types/lamca';
-import { formatClockHMS, formatDuration, localDateKey } from '../lib/masteryEngine';
+import { formatDuration, localDateKey } from '../lib/masteryEngine';
 import { formatFileSize, MAX_PDF_BYTES } from '../lib/documentSearch';
-import { EFFORT_LABELS, nextEffortLevel, resolveLogEffort } from '../lib/studyCalendar';
 import type { PdfAttachTarget, PdfUploadProgress } from '../hooks/useDocumentLibrary';
 import { FLUSH_EDITS_EVENT } from '../lib/workspaceStorage';
-import { NotesVoiceToolbar } from './NotesVoiceToolbar';
 import { NotebookSketchpad } from './NotebookSketchpad';
+import { SketchMarkThumb } from './SketchMarkThumb';
 
 const NOTES_SAVE_DELAY_MS = 400;
 const QUICK_ADD_MINUTES = [15, 30, 60];
 const RECENT_LOGS = 4;
-
-export interface ResourceTimerState {
-  running: boolean;
-  elapsedSeconds: number;
-}
 
 export interface ResourceMoveOption {
   id: string;
@@ -49,26 +39,21 @@ export interface ResourceMoveOption {
 
 interface ResourceCardProps {
   resource: ResourceNodeRecord;
+  theme: ThemeMode;
   weekMinutes: number;
   shareOfMapPct: number;
-  timer: ResourceTimerState | null;
-  hideTimerClock?: boolean;
-  onToggleHideTimerClock?: () => void;
   pdfs: ResourcePdfIndexRecord[];
   allResourceOptions?: ResourceMoveOption[];
   pdfUploadProgress: PdfUploadProgress | null;
   pdfError: string | null;
   pdfNotice: string | null;
   learnFirst: React.ReactNode;
-  onStartTimer: (resourceId: string) => void;
-  onStopTimer: () => void;
   onSetDone: (resourceId: string, done: boolean) => void;
   onUpdateNotes: (resourceId: string, notes: string) => void;
   onUpdateSketches: (resourceId: string, sketches: SketchStroke[]) => void;
   onAddResourceLink: (resourceId: string, title: string, url: string) => boolean;
   onRemoveResourceLink: (resourceId: string, linkId: string) => void;
   onLogResourceTime: (resourceId: string, durationMinutes: number, source: TimeLogSource) => void;
-  onUpdateTimeLogEffort: (resourceId: string, logId: string, effort: StudyEffort) => void;
   onRemoveResourceTimeLog: (resourceId: string, logId: string) => void;
   onDismissPdfError: () => void;
   onAttachPdf: (target: PdfAttachTarget, file: File) => Promise<unknown>;
@@ -83,39 +68,28 @@ interface ResourceCardProps {
   ) => void;
 }
 
-const EFFORT_CHIP_STYLE: Record<StudyEffort, string> = {
-  light: 'bg-[var(--accent-sage-soft)] text-[var(--accent-sage)]',
-  steady: 'bg-[var(--accent-amber-soft)] text-[var(--accent-amber)]',
-  deep: 'bg-[var(--accent-coral-soft)] text-[var(--accent-coral)]',
-};
-
 /**
  * Calm, streamlined study card for a single Resource:
- * Done toggle + timer, ruled-paper notes, direct PDFs & links, Learn-first links, and recent time log.
- * No checklists or milestones.
+ * Done toggle & study summary, ruled-paper notes + sketchpad, direct PDFs & links,
+ * Learn-first links, and recent study log.
  */
 export const ResourceCard: React.FC<ResourceCardProps> = ({
   resource,
+  theme,
   weekMinutes,
   shareOfMapPct,
-  timer,
-  hideTimerClock = false,
-  onToggleHideTimerClock,
   pdfs,
   allResourceOptions = [],
   pdfUploadProgress,
   pdfError,
   pdfNotice,
   learnFirst,
-  onStartTimer,
-  onStopTimer,
   onSetDone,
   onUpdateNotes,
   onUpdateSketches,
   onAddResourceLink,
   onRemoveResourceLink,
   onLogResourceTime,
-  onUpdateTimeLogEffort,
   onRemoveResourceTimeLog,
   onDismissPdfError,
   onAttachPdf,
@@ -210,8 +184,8 @@ export const ResourceCard: React.FC<ResourceCardProps> = ({
 
   return (
     <div data-testid="resource-card" className="space-y-5">
-      {/* Done & Study Timer */}
-      <section className="p-3.5 rounded-xl bg-[var(--bg-surface-soft)] border-[1.5px] border-[var(--border-ink)] space-y-3">
+      {/* Done & Progress Summary */}
+      <section className="p-3.5 rounded-xl bg-[var(--bg-surface-soft)] border-[1.5px] border-[var(--border-ink)] space-y-2">
         <div className="flex items-center justify-between gap-2">
           <label className="inline-flex items-center gap-2 cursor-pointer select-none">
             <input
@@ -235,69 +209,22 @@ export const ResourceCard: React.FC<ResourceCardProps> = ({
           >
             {done
               ? 'Completed'
-              : timer
-                ? 'Studying now'
-                : resource.status === 'in_progress'
-                  ? 'In progress'
-                  : 'Ready to start'}
+              : resource.status === 'in_progress'
+                ? 'In progress'
+                : 'Ready to start'}
           </span>
         </div>
 
-        {timer ? (
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              data-testid="resource-stop-btn"
-              onClick={onStopTimer}
-              title="Stop the timer and save the time"
-              className="ink-btn inline-flex items-center justify-center gap-1.5 h-9 px-4 text-xs font-bold bg-[var(--accent-sage-soft)] text-[var(--accent-sage)] rounded-lg"
-            >
-              <Square className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
-              <span>Stop & Save</span>
-            </button>
-            <span
-              data-testid="resource-timer-clock"
-              className="font-mono tabular-nums text-base font-bold text-[var(--ink-primary)]"
-            >
-              {hideTimerClock ? '••:••' : formatClockHMS(timer.elapsedSeconds)}
-            </span>
-            {onToggleHideTimerClock && (
-              <button
-                type="button"
-                onClick={onToggleHideTimerClock}
-                aria-label={hideTimerClock ? 'Show ticking timer numbers' : 'Hide ticking timer numbers'}
-                title={hideTimerClock ? 'Show clock' : 'Hide clock'}
-                className="p-1 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] rounded"
-              >
-                {hideTimerClock ? (
-                  <Eye className="w-3.5 h-3.5 text-[var(--accent-blue)]" aria-hidden="true" />
-                ) : (
-                  <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
-                )}
-              </button>
-            )}
-          </div>
-        ) : (
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              data-testid="resource-start-btn"
-              onClick={() => onStartTimer(resource.id)}
-              title="Start a timer that counts up"
-              className="ink-btn-primary inline-flex items-center justify-center gap-1.5 h-9 px-4 text-xs font-bold rounded-lg"
-            >
-              <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
-              <span>Start studying</span>
-            </button>
-            <span
-              data-testid="resource-time-summary"
-              className="text-xs font-mono tabular-nums font-semibold text-[var(--ink-secondary)]"
-            >
-              {formatDuration(resource.timeSpentMinutes)} total
-              {weekMinutes > 0 ? ` · ${formatDuration(weekMinutes)} this week` : ''}
-            </span>
-          </div>
-        )}
+        <div
+          data-testid="resource-time-summary"
+          className="text-xs font-mono tabular-nums font-semibold text-[var(--ink-secondary)]"
+        >
+          {formatDuration(resource.timeSpentMinutes)} total
+          {weekMinutes > 0 ? ` · ${formatDuration(weekMinutes)} this week` : ''}
+          {resource.timeLogs.length > 0
+            ? ` · ${resource.timeLogs.length} ${resource.timeLogs.length === 1 ? 'session' : 'sessions'}`
+            : ''}
+        </div>
       </section>
 
       {/* Study Docs: PDFs & Web Links (Un-buried, directly accessible) */}
@@ -561,28 +488,14 @@ export const ResourceCard: React.FC<ResourceCardProps> = ({
         )}
       </section>
 
-      {/* Ruled Notebook Notes + Voice (STT/TTS) + Expandable Sketchpad */}
+      {/* Ruled Notebook Notes + Expandable Sketchpad */}
       <section className="space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <label
-            htmlFor="resource-notes-area"
-            className="block font-display text-lg leading-none text-[var(--ink-primary)]"
-          >
-            Notebook notes
-          </label>
-          <NotesVoiceToolbar
-            notesText={notesDraft}
-            contextKey={resource.id}
-            compact
-            onAppendTranscript={(transcript) => {
-              setNotesDraft((prev) => {
-                const next = prev.trim() ? `${prev.trimEnd()} ${transcript}` : transcript;
-                queueNotes(resource.id, next);
-                return next;
-              });
-            }}
-          />
-        </div>
+        <label
+          htmlFor="resource-notes-area"
+          className="block font-display text-lg leading-none text-[var(--ink-primary)]"
+        >
+          Notebook notes
+        </label>
         <textarea
           id="resource-notes-area"
           data-testid="resource-notes-textarea"
@@ -638,17 +551,27 @@ export const ResourceCard: React.FC<ResourceCardProps> = ({
 
         {shownLogs.length > 0 && (
           <div className="space-y-1.5">
-            {shownLogs.map((log) => {
-              const effort = resolveLogEffort(log);
-              return (
-                <div
-                  key={log.id}
-                  className="flex items-start justify-between gap-2 p-2 rounded-lg bg-[var(--bg-surface-soft)]/70 border border-[var(--border-subtle)] text-xs"
-                >
+            {shownLogs.map((log) => (
+              <div
+                key={log.id}
+                className="flex items-start justify-between gap-2 p-2 rounded-lg bg-[var(--bg-surface-soft)]/70 border border-[var(--border-subtle)] text-xs"
+              >
+                <div className="flex items-start gap-2 min-w-0">
+                  {log.sketchMark && log.sketchMark.length > 0 && (
+                    <div className="w-8 h-8 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-0.5 shrink-0 flex items-center justify-center">
+                      <SketchMarkThumb
+                        strokes={log.sketchMark}
+                        theme={theme}
+                        className="w-full h-full"
+                      />
+                    </div>
+                  )}
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="font-mono font-bold text-[var(--ink-primary)]">
-                        {formatDuration(log.durationMinutes)}
+                        {log.durationMinutes > 0
+                          ? formatDuration(log.durationMinutes)
+                          : 'Marked'}
                       </span>
                       <span className="text-[var(--ink-muted)]">
                         ·{' '}
@@ -657,16 +580,6 @@ export const ResourceCard: React.FC<ResourceCardProps> = ({
                           return Number.isNaN(d.getTime()) ? log.timestamp.slice(0, 10) : localDateKey(d);
                         })()}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onUpdateTimeLogEffort(resource.id, log.id, nextEffortLevel(effort))
-                        }
-                        title="Tap to change effort tag"
-                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold border border-[var(--border-ink)]/40 cursor-pointer ${EFFORT_CHIP_STYLE[effort]}`}
-                      >
-                        {EFFORT_LABELS[effort]}
-                      </button>
                     </div>
                     {log.note && (
                       <div className="text-[11px] text-[var(--ink-secondary)] leading-snug">
@@ -674,17 +587,17 @@ export const ResourceCard: React.FC<ResourceCardProps> = ({
                       </div>
                     )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onRemoveResourceTimeLog(resource.id, log.id)}
-                    aria-label="Delete time entry"
-                    className="p-0.5 text-[var(--ink-muted)] hover:text-[var(--accent-coral)] shrink-0"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
                 </div>
-              );
-            })}
+                <button
+                  type="button"
+                  onClick={() => onRemoveResourceTimeLog(resource.id, log.id)}
+                  aria-label="Delete study session"
+                  className="p-0.5 text-[var(--ink-muted)] hover:text-[var(--accent-coral)] shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))}
             {resource.timeLogs.length > RECENT_LOGS && (
               <button
                 type="button"

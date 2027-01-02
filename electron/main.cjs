@@ -6,8 +6,8 @@
  * It opens one window, serves the built app (the dist folder) from a private lamca://app
  * address, and saves everything as plain files in the user's data folder:
  *
- *   <userData>/data/workspace.json   your maps (Skills, Subjects, Resources, notes, time)
- *   <userData>/data/settings.json    the running timer
+ *   <userData>/data/workspace.json   your maps (Skills, Subjects, Resources, notes, study calendar)
+ *   <userData>/data/settings.json    theme and 24-hour recall preferences
  *   <userData>/data/pdfs/            attached PDFs and their searchable text
  *   <userData>/data/backups/         a copy of the maps for each of the last 7 days
  *
@@ -202,23 +202,6 @@ function isAppUrl(url) {
   return url.startsWith(`${APP_ORIGIN}/`) || (IS_DEV && url.startsWith(`${DEV_URL}/`));
 }
 
-function isAllowedAuthPopupUrl(url) {
-  if (!url || url === 'about:blank') return true;
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol !== 'https:') return false;
-    const host = parsed.hostname.toLowerCase();
-    return (
-      host === 'accounts.google.com' ||
-      host === 'apis.google.com' ||
-      host.endsWith('.firebaseapp.com') ||
-      host.endsWith('.web.app')
-    );
-  } catch {
-    return false;
-  }
-}
-
 function openInBrowser(url) {
   if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
 }
@@ -314,23 +297,8 @@ function createWindow() {
     mainWindow = null;
   });
 
-  // Allow scoped Google/Firebase OAuth sign-in popups for Community Hub; open all other links in the OS browser.
+  // Open all external links in the OS browser and deny popup windows.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (isAllowedAuthPopupUrl(url)) {
-      return {
-        action: 'allow',
-        overrideBrowserWindowOptions: {
-          width: 520,
-          height: 680,
-          autoHideMenuBar: true,
-          webPreferences: {
-            contextIsolation: true,
-            sandbox: true,
-            nodeIntegration: false,
-          },
-        },
-      };
-    }
     openInBrowser(url);
     return { action: 'deny' };
   });
@@ -373,15 +341,8 @@ if (!app.requestSingleInstanceLock()) {
 
   app.whenReady().then(() => {
     if (process.platform === 'win32') app.setAppUserModelId(APP_ID);
-    // Allow microphone (audio-only media) strictly on Lamca's own origin for notebook Speech-to-Text; deny everything else.
-    session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
-      const originUrl = webContents?.getURL?.() ?? '';
-      if (isAppUrl(originUrl) && (permission === 'media' || permission === 'microphone')) {
-        const mediaTypes = details && Array.isArray(details.mediaTypes) ? details.mediaTypes : null;
-        const audioOnly = !mediaTypes || mediaTypes.every((t) => t === 'audio');
-        callback(audioOnly);
-        return;
-      }
+    // Lamca is fully offline and uses no browser media/location/notification permissions.
+    session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
       callback(false);
     });
     // Outside macOS, the spellchecker would download dictionaries from Google (see createWindow).

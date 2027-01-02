@@ -1,8 +1,5 @@
 import type {
-  BoardDocRecord,
   DailyCadenceBucket,
-  DocBoardPosition,
-  DocumentLinkRecord,
   GraphHierarchyLink,
   GraphNeighborhood,
   GraphNode,
@@ -12,8 +9,8 @@ import type {
   ResourceLinkKind,
   ResourceNodeRecord,
   ResourceStatus,
+  SketchStroke,
   SkillNodeRecord,
-  StudyEffort,
   SubjectNodeRecord,
   TaxonomyTier,
   TimeLogDocContext,
@@ -42,18 +39,6 @@ export function formatDuration(totalMinutes: number): string {
   if (hours === 0) return `${mins}m`;
   if (mins === 0) return `${hours}h`;
   return `${hours}h ${mins}m`;
-}
-
-export function formatClockHMS(totalSeconds: number): string {
-  if (!Number.isFinite(totalSeconds)) return '00:00:00';
-  const safe = Math.max(0, Math.floor(totalSeconds));
-  const hrs = Math.floor(safe / 3600);
-  const mins = Math.floor((safe % 3600) / 60);
-  const secs = safe % 60;
-  return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(
-    2,
-    '0'
-  )}`;
 }
 
 export { makeSkillNodeId, makeSubjectNodeId, makeResourceNodeId } from './nodeIds.ts';
@@ -693,8 +678,8 @@ function generateUniqueTimeLogId(): string {
 }
 
 /**
- * Pure time logger for a Resource.
- * Adds exact minutes, appends TimeLogEntry (with optional 1-tap effort & docContext),
+ * Pure session logger for a Resource.
+ * Adds exact minutes (or 0m when a hand-drawn sketchMark is provided), appends TimeLogEntry,
  * updates lastStudiedAt (without rewinding past a newer date), and auto-advances status from 'not_started' -> 'in_progress'.
  */
 export function applyResourceTimeLog(
@@ -705,11 +690,12 @@ export function applyResourceTimeLog(
   note: string = '',
   nowIso: string = new Date().toISOString(),
   logId: string = generateUniqueTimeLogId(),
-  effort?: StudyEffort,
-  docContext?: TimeLogDocContext
+  docContext?: TimeLogDocContext,
+  sketchMark?: SketchStroke[]
 ): ResourceNodeRecord[] {
   const cleanMinutes = clampMinutes(durationMinutes);
-  if (cleanMinutes <= 0) return resources;
+  const hasSketch = Array.isArray(sketchMark) && sketchMark.length > 0;
+  if (cleanMinutes <= 0 && !hasSketch) return resources;
 
   const entry: TimeLogEntry = {
     id: logId,
@@ -717,7 +703,7 @@ export function applyResourceTimeLog(
     durationMinutes: cleanMinutes,
     source,
     ...(note.trim() ? { note: note.trim() } : {}),
-    ...(effort ? { effort } : {}),
+    ...(hasSketch ? { sketchMark } : {}),
     ...(docContext ? { docContext } : {}),
   };
 
@@ -917,18 +903,14 @@ export function exportResourceToMarkdown(
       ? resource.timeLogs
           .map(
             (log) =>
-              `| ${log.timestamp.slice(0, 10)} | ${formatDuration(log.durationMinutes)} | ${
-                log.effort ?? (log.durationMinutes > 50 ? 'deep' : log.durationMinutes >= 20 ? 'steady' : 'light')
-              } | ${
-                log.source === 'timer'
-                  ? 'Timer'
-                  : log.source === 'stopwatch'
-                  ? 'Stopwatch'
-                  : 'Manual'
-              } | ${log.note ? escapeMdCell(log.note) : '—'} |`
+              `| ${log.timestamp.slice(0, 10)} | ${
+                log.durationMinutes > 0 ? formatDuration(log.durationMinutes) : 'Marked'
+              } | ${log.source === 'drawn' ? 'Drawn' : 'Manual'} | ${
+                log.note ? escapeMdCell(log.note) : '—'
+              } |`
           )
           .join('\n')
-      : '| — | — | — | — | — |';
+      : '| — | — | — | — |';
 
   const statusLabel =
     resource.status === 'completed'
@@ -950,8 +932,8 @@ export function exportResourceToMarkdown(
     resource.referenceNotes.trim() || '_No notes recorded yet._',
     '',
     '## Study Log',
-    '| Date | Duration | Effort | Source | Note |',
-    '| --- | ---: | --- | --- | --- |',
+    '| Date | Duration | Source | Note |',
+    '| --- | ---: | --- | --- |',
     logLines,
     '',
   ].join('\n');
@@ -991,10 +973,53 @@ function normalizeDocContext(raw: unknown): TimeLogDocContext | undefined {
   };
 }
 
+function normalizeSketchStrokes(
+  raw: unknown,
+  prefix: string,
+  maxStrokes: number = 400,
+  maxPoints: number = 2000
+): SketchStroke[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const strokes = raw
+    .slice(0, maxStrokes)
+    .filter((st): st is Record<string, unknown> => Boolean(st && typeof st === 'object'))
+    .map((st, sIdx) => {
+      const pts = Array.isArray(st.points)
+        ? st.points
+            .slice(0, maxPoints)
+            .filter(
+              (pt): pt is { x: number; y: number } =>
+                Boolean(
+                  pt &&
+                    typeof pt === 'object' &&
+                    typeof (pt as { x?: unknown }).x === 'number' &&
+                    typeof (pt as { y?: unknown }).y === 'number' &&
+                    Number.isFinite((pt as { x: number }).x) &&
+                    Number.isFinite((pt as { y: number }).y)
+                )
+            )
+            .map((pt) => ({
+              x: Math.max(0, Math.min(1, Number(pt.x.toFixed(4)))),
+              y: Math.max(0, Math.min(1, Number(pt.y.toFixed(4)))),
+            }))
+        : [];
+      return {
+        id: typeof st.id === 'string' && st.id.trim() ? st.id.trim() : `${prefix}-${sIdx}`,
+        tool: (st.tool === 'highlighter' ? 'highlighter' : 'pen') as 'pen' | 'highlighter',
+        color: typeof st.color === 'string' && st.color.trim() ? st.color.trim().slice(0, 32) : 'ink',
+        width:
+          typeof st.width === 'number' && Number.isFinite(st.width)
+            ? Math.max(1, Math.min(48, st.width))
+            : 2.5,
+        points: pts,
+      };
+    })
+    .filter((st) => st.points.length > 0);
+  return strokes.length > 0 ? strokes : undefined;
+}
+
 function normalizeTimeLogs(raw: unknown, prefix: string): TimeLogEntry[] {
   if (!Array.isArray(raw)) return [];
-  const validSources = new Set<TimeLogSource>(['timer', 'stopwatch', 'manual']);
-  const validEfforts = new Set<StudyEffort>(['light', 'steady', 'deep']);
   const out: TimeLogEntry[] = [];
   raw.forEach((item, idx) => {
     if (!item || typeof item !== 'object') return;
@@ -1009,15 +1034,10 @@ function normalizeTimeLogs(raw: unknown, prefix: string): TimeLogEntry[] {
       return;
     }
     const durationMinutes = clampMinutes(Number(log.durationMinutes ?? 0));
-    if (durationMinutes <= 0) return;
+    const sketchMark = normalizeSketchStrokes(log.sketchMark, `${prefix}-${idx}-mk`, 120, 1000);
+    if (durationMinutes <= 0 && !sketchMark) return;
     const rawSrc = typeof log.source === 'string' ? log.source : 'manual';
-    const source: TimeLogSource = validSources.has(rawSrc as TimeLogSource)
-      ? (rawSrc as TimeLogSource)
-      : 'manual';
-    const effort =
-      typeof log.effort === 'string' && validEfforts.has(log.effort as StudyEffort)
-        ? (log.effort as StudyEffort)
-        : undefined;
+    const source: TimeLogSource = rawSrc === 'drawn' || Boolean(sketchMark) ? 'drawn' : 'manual';
     const docContext = normalizeDocContext(log.docContext);
     out.push({
       id: typeof log.id === 'string' && log.id.trim() ? log.id.trim() : `${prefix}-${idx}`,
@@ -1025,7 +1045,7 @@ function normalizeTimeLogs(raw: unknown, prefix: string): TimeLogEntry[] {
       durationMinutes,
       source,
       ...(typeof log.note === 'string' && log.note.trim() ? { note: log.note.trim() } : {}),
-      ...(effort ? { effort } : {}),
+      ...(sketchMark ? { sketchMark } : {}),
       ...(docContext ? { docContext } : {}),
     });
   });
@@ -1070,99 +1090,9 @@ function normalizeLinks(raw: unknown, prefix: string): ResourceLink[] {
   return out;
 }
 
-function normalizeBoardDocs(
-  raw: unknown,
-  tabIds: Set<string>,
-  resourceTabById: Map<string, string>,
-  activeTabId: string,
-  nowIso: string
-): BoardDocRecord[] {
-  if (!Array.isArray(raw)) return [];
-  const validKinds = new Set<ResourceLinkKind>(['video', 'docs', 'course', 'repo', 'article', 'other']);
-  const seen = new Set<string>();
-  const out: BoardDocRecord[] = [];
-  for (const [idx, item] of raw.entries()) {
-    if (!item || typeof item !== 'object') continue;
-    const obj = item as Record<string, unknown>;
-    const url = typeof obj.url === 'string' ? normalizeExternalUrl(obj.url) : null;
-    if (!url) continue;
-    const id = typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim() : `bdoc-${idx}`;
-    if (seen.has(id)) continue;
-    seen.add(id);
-    const tabId = typeof obj.tabId === 'string' && tabIds.has(obj.tabId) ? obj.tabId : activeTabId;
-    const resourceId =
-      typeof obj.resourceId === 'string' && resourceTabById.get(obj.resourceId) === tabId
-        ? obj.resourceId
-        : null;
-    const rawKind = typeof obj.kind === 'string' ? obj.kind : '';
-    const kind: ResourceLinkKind = validKinds.has(rawKind as ResourceLinkKind)
-      ? (rawKind as ResourceLinkKind)
-      : inferLinkKind(url);
-    out.push({
-      id,
-      tabId,
-      resourceId,
-      title: typeof obj.title === 'string' && obj.title.trim() ? obj.title.trim() : new URL(url).hostname,
-      url,
-      kind,
-      ...(typeof obj.note === 'string' && obj.note.trim() ? { note: obj.note.trim() } : {}),
-      createdAt: typeof obj.createdAt === 'string' ? obj.createdAt : nowIso,
-    });
-  }
-  return out;
-}
-
-function normalizeDocLinks(raw: unknown, tabIds: Set<string>, activeTabId: string, nowIso: string): DocumentLinkRecord[] {
-  if (!Array.isArray(raw)) return [];
-  const seenIds = new Set<string>();
-  const seenPairs = new Set<string>();
-  const out: DocumentLinkRecord[] = [];
-  for (const [idx, item] of raw.entries()) {
-    if (!item || typeof item !== 'object') continue;
-    const obj = item as Record<string, unknown>;
-    const fromId = typeof obj.fromId === 'string' ? obj.fromId.trim() : '';
-    const toId = typeof obj.toId === 'string' ? obj.toId.trim() : '';
-    if (!fromId || !toId || fromId === toId) continue;
-    const tabId = typeof obj.tabId === 'string' && tabIds.has(obj.tabId) ? obj.tabId : activeTabId;
-    const pairKey = `${tabId}::${fromId}->${toId}`;
-    if (seenPairs.has(pairKey)) continue;
-    seenPairs.add(pairKey);
-    const id = typeof obj.id === 'string' && obj.id.trim() && !seenIds.has(obj.id.trim())
-      ? obj.id.trim()
-      : `dlnk-${idx}-${out.length}`;
-    seenIds.add(id);
-    out.push({
-      id,
-      tabId,
-      fromId,
-      toId,
-      ...(typeof obj.label === 'string' && obj.label.trim() ? { label: obj.label.trim().slice(0, 80) } : {}),
-      createdAt: typeof obj.createdAt === 'string' ? obj.createdAt : nowIso,
-    });
-  }
-  return out;
-}
-
-const FORBIDDEN_RECORD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-
-function normalizeDocBoardPositions(raw: unknown): Record<string, DocBoardPosition> {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
-  const out: Record<string, DocBoardPosition> = {};
-  for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
-    if (!key || FORBIDDEN_RECORD_KEYS.has(key)) continue;
-    if (!val || typeof val !== 'object') continue;
-    const p = val as Record<string, unknown>;
-    if (typeof p.x === 'number' && Number.isFinite(p.x) && typeof p.y === 'number' && Number.isFinite(p.y)) {
-      out[key] = { x: Math.round(p.x), y: Math.round(p.y) };
-    }
-  }
-  return out;
-}
-
 /**
  * The newest workspace format this version of Lamca can read and write.
- * 5 removes resource checklists/milestones & targetMinutes, and adds study effort/doc context
- * plus free-flowing docLinks, boardDocs, and docBoardPositions.
+ * Legacy schemaVersion 1..5 backups are migrated cleanly; dropped board/effort fields are ignored.
  */
 export const CURRENT_SCHEMA_VERSION = 5;
 
@@ -1356,43 +1286,7 @@ export function validateWorkspaceImport(raw: unknown): WorkspaceValidationResult
         ? 'in_progress'
         : 'not_started';
 
-      const rawSketches = Array.isArray(r.referenceSketches)
-        ? r.referenceSketches
-            .slice(0, 400)
-            .filter((st): st is Record<string, unknown> => Boolean(st && typeof st === 'object'))
-            .map((st, sIdx) => {
-              const pts = Array.isArray(st.points)
-                ? st.points
-                    .slice(0, 2000)
-                    .filter(
-                      (pt): pt is { x: number; y: number } =>
-                        Boolean(
-                          pt &&
-                            typeof pt === 'object' &&
-                            typeof (pt as { x?: unknown }).x === 'number' &&
-                            typeof (pt as { y?: unknown }).y === 'number' &&
-                            Number.isFinite((pt as { x: number }).x) &&
-                            Number.isFinite((pt as { y: number }).y)
-                        )
-                    )
-                    .map((pt) => ({
-                      x: Math.max(0, Math.min(1, Number(pt.x.toFixed(4)))),
-                      y: Math.max(0, Math.min(1, Number(pt.y.toFixed(4)))),
-                    }))
-                : [];
-              return {
-                id: typeof st.id === 'string' && st.id.trim() ? st.id.trim() : `st-${idx}-${sIdx}`,
-                tool: (st.tool === 'highlighter' ? 'highlighter' : 'pen') as 'pen' | 'highlighter',
-                color: typeof st.color === 'string' && st.color.trim() ? st.color.trim().slice(0, 32) : 'ink',
-                width:
-                  typeof st.width === 'number' && Number.isFinite(st.width)
-                    ? Math.max(1, Math.min(48, st.width))
-                    : 2.5,
-                points: pts,
-              };
-            })
-            .filter((st) => st.points.length > 0)
-        : undefined;
+      const rawSketches = normalizeSketchStrokes(r.referenceSketches, `st-${idx}`, 400, 2000);
 
       const validRatings = new Set(['solid', 'partial', 'needs_review']);
       const rawRecallHistory = Array.isArray(r.recallHistory)
@@ -1455,11 +1349,6 @@ export function validateWorkspaceImport(raw: unknown): WorkspaceValidationResult
       );
     }
 
-    const resourceTabById = new Map(resources.map((r) => [r.id, r.tabId]));
-    const boardDocs = normalizeBoardDocs(obj.boardDocs, tabIds, resourceTabById, activeTabId, nowIso);
-    const docLinks = normalizeDocLinks(obj.docLinks, tabIds, activeTabId, nowIso);
-    const docBoardPositions = normalizeDocBoardPositions(obj.docBoardPositions);
-
     return {
       ok: true,
       repairs,
@@ -1472,9 +1361,6 @@ export function validateWorkspaceImport(raw: unknown): WorkspaceValidationResult
         subjects,
         resources,
         learnFirstLinks: linkResult.links,
-        docLinks,
-        boardDocs,
-        docBoardPositions,
       },
     };
   }
@@ -1613,9 +1499,6 @@ export function validateWorkspaceImport(raw: unknown): WorkspaceValidationResult
       subjects,
       resources,
       learnFirstLinks: [],
-      docLinks: [],
-      boardDocs: [],
-      docBoardPositions: {},
     },
   };
 }

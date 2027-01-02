@@ -1,8 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
-  BoardDocRecord,
-  DocBoardPosition,
-  DocumentLinkRecord,
   HistoryNotice,
   LearnFirstLink,
   RecallLogEntry,
@@ -13,7 +10,6 @@ import type {
   ResourceStatus,
   SketchStroke,
   SkillNodeRecord,
-  StudyEffort,
   SubjectNodeRecord,
   TimeLogDocContext,
   TimeLogSource,
@@ -78,101 +74,6 @@ function withoutOrphanLinks(ws: WorkspaceData): WorkspaceData {
   ]);
   const kept = ws.learnFirstLinks.filter((l) => nodeIds.has(l.firstId) && nodeIds.has(l.thenId));
   return kept.length === ws.learnFirstLinks.length ? ws : { ...ws, learnFirstLinks: kept };
-}
-
-/**
- * Cleans up dangling docLinks, boardDocs, and docBoardPositions after deleting a Tab, Skill, Subject, or Resource.
- */
-function pruneDanglingDocRefs(
-  ws: WorkspaceData,
-  removedResourceIds: Set<string>,
-  removedBoardDocIds: Set<string> = new Set()
-): WorkspaceData {
-  const isRemovedNode = (docNodeId: string): boolean => {
-    if (docNodeId.startsWith('ext:')) {
-      const parts = docNodeId.split(':');
-      return parts.length >= 2 && removedResourceIds.has(parts[1]);
-    }
-    if (docNodeId.startsWith('doc:')) {
-      return removedBoardDocIds.has(docNodeId.slice(4));
-    }
-    return false;
-  };
-
-  const nextDocLinks = ws.docLinks.filter((l) => !isRemovedNode(l.fromId) && !isRemovedNode(l.toId));
-  const nextBoardDocs = ws.boardDocs.map((d) =>
-    d.resourceId && removedResourceIds.has(d.resourceId) ? { ...d, resourceId: null } : d
-  );
-
-  let posChanged = false;
-  const nextPositions: Record<string, DocBoardPosition> = {};
-  for (const [k, pos] of Object.entries(ws.docBoardPositions)) {
-    if (isRemovedNode(k)) {
-      posChanged = true;
-    } else {
-      nextPositions[k] = pos;
-    }
-  }
-
-  return withoutOrphanLinks({
-    ...ws,
-    docLinks: nextDocLinks,
-    boardDocs: nextBoardDocs,
-    docBoardPositions: posChanged ? nextPositions : ws.docBoardPositions,
-  });
-}
-
-/**
- * Reconciles boardDocs and docLinks when one or more resources move between map tabs.
- */
-function migrateMovedDocRefs(
-  ws: WorkspaceData,
-  movedResourceIds: Set<string>,
-  fromTabId: string,
-  toTabId: string
-): WorkspaceData {
-  if (fromTabId === toTabId || movedResourceIds.size === 0) return ws;
-  const movedBoardDocIds = new Set<string>();
-  const nextBoardDocs = ws.boardDocs.map((d) => {
-    if (d.tabId === fromTabId && d.resourceId && movedResourceIds.has(d.resourceId)) {
-      movedBoardDocIds.add(d.id);
-      return { ...d, tabId: toTabId };
-    }
-    return d;
-  });
-
-  const isMovedDocNode = (nodeId: string): boolean => {
-    if (nodeId.startsWith('ext:')) {
-      const parts = nodeId.split(':');
-      return parts.length >= 2 && movedResourceIds.has(parts[1]);
-    }
-    if (nodeId.startsWith('doc:')) {
-      return movedBoardDocIds.has(nodeId.slice(4));
-    }
-    return false;
-  };
-
-  const nextDocLinks: DocumentLinkRecord[] = [];
-  for (const link of ws.docLinks) {
-    if (link.tabId !== fromTabId) {
-      nextDocLinks.push(link);
-      continue;
-    }
-    const fromMoved = isMovedDocNode(link.fromId);
-    const toMoved = isMovedDocNode(link.toId);
-    if (fromMoved && toMoved) {
-      nextDocLinks.push({ ...link, tabId: toTabId });
-    } else if (!fromMoved && !toMoved) {
-      nextDocLinks.push(link);
-    }
-    // Links that would span two different map tabs are dropped cleanly
-  }
-
-  return {
-    ...ws,
-    boardDocs: nextBoardDocs,
-    docLinks: nextDocLinks,
-  };
 }
 
 function withValidLinks(ws: WorkspaceData, tabIds: string[]): { ws: WorkspaceData; dropped: number } {
@@ -518,16 +419,6 @@ export function useWorkspaceStore() {
     [workspace.learnFirstLinks, activeTab.id]
   );
 
-  const activeDocLinks = useMemo(
-    () => workspace.docLinks.filter((l) => l.tabId === activeTab.id),
-    [workspace.docLinks, activeTab.id]
-  );
-
-  const activeBoardDocs = useMemo(
-    () => workspace.boardDocs.filter((d) => d.tabId === activeTab.id),
-    [workspace.boardDocs, activeTab.id]
-  );
-
   const setActiveTabId = useCallback(
     (tabId: string) => {
       const prev = workspaceRef.current;
@@ -580,23 +471,15 @@ export function useWorkspaceStore() {
         `Deleted map "${target.name}"`,
         (prev) => {
           const remainingTabs = prev.tabs.filter((t) => t.id !== tabId);
-          const removedResIds = new Set(prev.resources.filter((r) => r.tabId === tabId).map((r) => r.id));
-          const removedBoardDocIds = new Set(prev.boardDocs.filter((d) => d.tabId === tabId).map((d) => d.id));
-          return pruneDanglingDocRefs(
-            {
-              ...prev,
-              tabs: remainingTabs,
-              activeTabId: prev.activeTabId === tabId ? remainingTabs[0].id : prev.activeTabId,
-              skills: prev.skills.filter((s) => s.tabId !== tabId),
-              subjects: prev.subjects.filter((s) => s.tabId !== tabId),
-              resources: prev.resources.filter((r) => r.tabId !== tabId),
-              learnFirstLinks: prev.learnFirstLinks.filter((l) => l.tabId !== tabId),
-              docLinks: prev.docLinks.filter((l) => l.tabId !== tabId),
-              boardDocs: prev.boardDocs.filter((d) => d.tabId !== tabId),
-            },
-            removedResIds,
-            removedBoardDocIds
-          );
+          return withoutOrphanLinks({
+            ...prev,
+            tabs: remainingTabs,
+            activeTabId: prev.activeTabId === tabId ? remainingTabs[0].id : prev.activeTabId,
+            skills: prev.skills.filter((s) => s.tabId !== tabId),
+            subjects: prev.subjects.filter((s) => s.tabId !== tabId),
+            resources: prev.resources.filter((r) => r.tabId !== tabId),
+            learnFirstLinks: prev.learnFirstLinks.filter((l) => l.tabId !== tabId),
+          });
         },
         { announce: true, effects }
       );
@@ -671,18 +554,13 @@ export function useWorkspaceStore() {
       if (!target) return false;
       return commit(
         `Deleted Skill "${target.name}"`,
-        (prev) => {
-          const removedResIds = new Set(prev.resources.filter((res) => res.skillId === skillId).map((r) => r.id));
-          return pruneDanglingDocRefs(
-            {
-              ...prev,
-              skills: prev.skills.filter((s) => s.id !== skillId),
-              subjects: prev.subjects.filter((sub) => sub.skillId !== skillId),
-              resources: prev.resources.filter((res) => res.skillId !== skillId),
-            },
-            removedResIds
-          );
-        },
+        (prev) =>
+          withoutOrphanLinks({
+            ...prev,
+            skills: prev.skills.filter((s) => s.id !== skillId),
+            subjects: prev.subjects.filter((sub) => sub.skillId !== skillId),
+            resources: prev.resources.filter((res) => res.skillId !== skillId),
+          }),
         { announce: true, effects }
       );
     },
@@ -739,28 +617,18 @@ export function useWorkspaceStore() {
       const subject = current.subjects.find((s) => s.id === subjectId);
       const targetSkill = current.skills.find((s) => s.id === newSkillId);
       if (!subject || !targetSkill || subject.skillId === newSkillId) return false;
-      const movedResourceIds = new Set(
-        current.resources.filter((res) => res.subjectId === subjectId).map((res) => res.id)
-      );
       const moved = withValidLinks(
-        withoutCrossMapLinks(
-          migrateMovedDocRefs(
-            {
-              ...current,
-              subjects: current.subjects.map((sub) =>
-                sub.id === subjectId ? { ...sub, skillId: newSkillId, tabId: targetSkill.tabId } : sub
-              ),
-              resources: current.resources.map((res) =>
-                res.subjectId === subjectId
-                  ? { ...res, skillId: newSkillId, tabId: targetSkill.tabId }
-                  : res
-              ),
-            },
-            movedResourceIds,
-            subject.tabId,
-            targetSkill.tabId
-          )
-        ),
+        withoutCrossMapLinks({
+          ...current,
+          subjects: current.subjects.map((sub) =>
+            sub.id === subjectId ? { ...sub, skillId: newSkillId, tabId: targetSkill.tabId } : sub
+          ),
+          resources: current.resources.map((res) =>
+            res.subjectId === subjectId
+              ? { ...res, skillId: newSkillId, tabId: targetSkill.tabId }
+              : res
+          ),
+        }),
         [subject.tabId, targetSkill.tabId]
       );
       return commit(
@@ -778,17 +646,12 @@ export function useWorkspaceStore() {
       if (!target) return false;
       return commit(
         `Deleted Subject "${target.name}"`,
-        (prev) => {
-          const removedResIds = new Set(prev.resources.filter((r) => r.subjectId === subjectId).map((r) => r.id));
-          return pruneDanglingDocRefs(
-            {
-              ...prev,
-              subjects: prev.subjects.filter((s) => s.id !== subjectId),
-              resources: prev.resources.filter((r) => r.subjectId !== subjectId),
-            },
-            removedResIds
-          );
-        },
+        (prev) =>
+          withoutOrphanLinks({
+            ...prev,
+            subjects: prev.subjects.filter((s) => s.id !== subjectId),
+            resources: prev.resources.filter((r) => r.subjectId !== subjectId),
+          }),
         { announce: true, effects }
       );
     },
@@ -852,21 +715,14 @@ export function useWorkspaceStore() {
       if (!resource || !target) return false;
       if (resource.skillId === target.skillId && resource.subjectId === target.subjectId) return false;
       const moved = withValidLinks(
-        withoutCrossMapLinks(
-          migrateMovedDocRefs(
-            {
-              ...current,
-              resources: current.resources.map((r) =>
-                r.id === resourceId
-                  ? { ...r, skillId: target.skillId, subjectId: target.subjectId, tabId: target.tabId }
-                  : r
-              ),
-            },
-            new Set([resourceId]),
-            resource.tabId,
-            target.tabId
-          )
-        ),
+        withoutCrossMapLinks({
+          ...current,
+          resources: current.resources.map((r) =>
+            r.id === resourceId
+              ? { ...r, skillId: target.skillId, subjectId: target.subjectId, tabId: target.tabId }
+              : r
+          ),
+        }),
         [resource.tabId, target.tabId]
       );
       return commit(
@@ -1005,47 +861,34 @@ export function useWorkspaceStore() {
       return commit(
         `Deleted Resource "${target.name}"`,
         (prev) =>
-          pruneDanglingDocRefs(
-            {
-              ...prev,
-              resources: prev.resources.filter((r) => r.id !== resourceId),
-            },
-            new Set([resourceId])
-          ),
+          withoutOrphanLinks({
+            ...prev,
+            resources: prev.resources.filter((r) => r.id !== resourceId),
+          }),
         { announce: true, effects }
       );
     },
     [commit]
   );
 
-  /** Removes dangling docLinks, board positions, and lastDocId pointers for a PDF inside undo history. */
+  /** Clears dangling lastDocId pointers for a PDF inside undo history. */
   const cleanupPdfReferences = useCallback(
     (pdfId: string, undoLabel?: string, effects?: SideEffects) => {
       const prev = workspaceRef.current;
       const pdfNodeId = `pdf:${pdfId}`;
-      const hasLink = prev.docLinks.some((l) => l.fromId === pdfNodeId || l.toId === pdfNodeId);
-      const hasPos = Object.prototype.hasOwnProperty.call(prev.docBoardPositions, pdfNodeId);
       const hasLastDoc = prev.resources.some((r) => r.lastDocId === pdfNodeId || r.lastDocId === pdfId);
-      if (!hasLink && !hasPos && !hasLastDoc) {
+      if (!hasLastDoc) {
         if (undoLabel && effects) {
           recordExternalChange(undoLabel, effects.undo, effects.redo, true);
         }
         return;
       }
-      const recipe = (state: WorkspaceData): WorkspaceData => {
-        const nextPositions = Object.prototype.hasOwnProperty.call(state.docBoardPositions, pdfNodeId)
-          ? { ...state.docBoardPositions }
-          : state.docBoardPositions;
-        if (nextPositions !== state.docBoardPositions) delete nextPositions[pdfNodeId];
-        return {
-          ...state,
-          docLinks: state.docLinks.filter((l) => l.fromId !== pdfNodeId && l.toId !== pdfNodeId),
-          docBoardPositions: nextPositions,
-          resources: state.resources.map((r) =>
-            r.lastDocId === pdfNodeId || r.lastDocId === pdfId ? { ...r, lastDocId: null } : r
-          ),
-        };
-      };
+      const recipe = (state: WorkspaceData): WorkspaceData => ({
+        ...state,
+        resources: state.resources.map((r) =>
+          r.lastDocId === pdfNodeId || r.lastDocId === pdfId ? { ...r, lastDocId: null } : r
+        ),
+      });
       if (undoLabel && effects) {
         commit(undoLabel, recipe, { announce: true, effects });
       } else {
@@ -1055,7 +898,7 @@ export function useWorkspaceStore() {
     [applySnapshot, commit, recordExternalChange]
   );
 
-  // --- Links, notes, time logs & effort ---
+  // --- Links, notes & study logs ---
   const addResourceLink = useCallback(
     (resourceId: string, title: string, rawUrl: string): boolean => {
       const normalizedUrl = normalizeExternalUrl(rawUrl);
@@ -1083,13 +926,11 @@ export function useWorkspaceStore() {
         .find((r) => r.id === resourceId)
         ?.links.find((l) => l.id === linkId);
       if (!link) return;
-      const extNodeId = `ext:${resourceId}:${linkId}`;
       commit(`Removed link "${link.title}"`, (prev) => ({
         ...prev,
         resources: prev.resources.map((r) =>
           r.id === resourceId ? { ...r, links: r.links.filter((l) => l.id !== linkId) } : r
         ),
-        docLinks: prev.docLinks.filter((l) => l.fromId !== extNodeId && l.toId !== extNodeId),
       }));
     },
     [commit]
@@ -1122,16 +963,21 @@ export function useWorkspaceStore() {
       note?: string,
       options: {
         announce?: boolean;
-        effort?: StudyEffort;
         docContext?: TimeLogDocContext;
         timestampIso?: string;
+        sketchMark?: SketchStroke[];
       } = {}
     ) => {
       const clean = clampMinutes(durationMinutes);
+      const hasSketch = Array.isArray(options.sketchMark) && options.sketchMark.length > 0;
       const target = workspaceRef.current.resources.find((r) => r.id === resourceId);
-      if (clean <= 0 || !target) return;
+      if ((clean <= 0 && !hasSketch) || !target) return;
+      const label =
+        hasSketch && clean === 0
+          ? `Marked study session on "${target.name}"`
+          : `Logged ${formatDuration(clean)} on "${target.name}"`;
       commit(
-        `Logged ${formatDuration(clean)} on "${target.name}"`,
+        label,
         (prev) => ({
           ...prev,
           resources: applyResourceTimeLog(
@@ -1142,32 +988,12 @@ export function useWorkspaceStore() {
             note ?? '',
             options.timestampIso ?? new Date().toISOString(),
             makeId('tlog'),
-            options.effort,
-            options.docContext
+            options.docContext,
+            options.sketchMark
           ),
         }),
         { announce: options.announce }
       );
-    },
-    [commit]
-  );
-
-  const updateTimeLogEffort = useCallback(
-    (resourceId: string, logId: string, effort: StudyEffort) => {
-      const resource = workspaceRef.current.resources.find((r) => r.id === resourceId);
-      const log = resource?.timeLogs.find((l) => l.id === logId);
-      if (!resource || !log || log.effort === effort) return;
-      commit(`Marked "${resource.name}" session as ${effort} effort`, (prev) => ({
-        ...prev,
-        resources: prev.resources.map((r) =>
-          r.id === resourceId
-            ? {
-                ...r,
-                timeLogs: r.timeLogs.map((l) => (l.id === logId ? { ...l, effort } : l)),
-              }
-            : r
-        ),
-      }));
     },
     [commit]
   );
@@ -1177,14 +1003,20 @@ export function useWorkspaceStore() {
       const resource = workspaceRef.current.resources.find((r) => r.id === resourceId);
       const log = resource?.timeLogs.find((l) => l.id === logId);
       if (!resource || !log) return;
-      commit(`Removed ${formatDuration(log.durationMinutes)} from "${resource.name}"`, (prev) => ({
+      const label =
+        log.durationMinutes > 0
+          ? `Removed ${formatDuration(log.durationMinutes)} from "${resource.name}"`
+          : `Removed study mark from "${resource.name}"`;
+      commit(label, (prev) => ({
         ...prev,
         resources: prev.resources.map((r) => {
           if (r.id !== resourceId) return r;
           const nextLogs = r.timeLogs.filter((l) => l.id !== logId);
           const nextMinutes = Math.max(0, r.timeSpentMinutes - log.durationMinutes);
           const nextStatus: ResourceStatus =
-            nextMinutes === 0 && r.status === 'in_progress' ? 'not_started' : r.status;
+            nextMinutes === 0 && nextLogs.length === 0 && r.status === 'in_progress'
+              ? 'not_started'
+              : r.status;
           return {
             ...r,
             status: nextStatus,
@@ -1242,134 +1074,6 @@ export function useWorkspaceStore() {
     [commit]
   );
 
-  // --- Free-flowing Documents: doc-to-doc links, board docs & positions ---
-  const addDocLink = useCallback(
-    (fromId: string, toId: string, label?: string): boolean => {
-      if (!fromId || !toId || fromId === toId) return false;
-      const current = workspaceRef.current;
-      const tabId = current.activeTabId;
-      const exists = current.docLinks.some(
-        (l) => l.tabId === tabId && l.fromId === fromId && l.toId === toId
-      );
-      if (exists) return false;
-      const newLink: DocumentLinkRecord = {
-        id: makeId('dlnk'),
-        tabId,
-        fromId,
-        toId,
-        ...(label?.trim() ? { label: label.trim().slice(0, 80) } : {}),
-        createdAt: new Date().toISOString(),
-      };
-      commit('Linked two documents', (prev) => ({
-        ...prev,
-        docLinks: [...prev.docLinks, newLink],
-      }));
-      return true;
-    },
-    [commit]
-  );
-
-  const removeDocLink = useCallback(
-    (linkId: string) => {
-      const target = workspaceRef.current.docLinks.find((l) => l.id === linkId);
-      if (!target) return;
-      commit('Removed document link', (prev) => ({
-        ...prev,
-        docLinks: prev.docLinks.filter((l) => l.id !== linkId),
-      }));
-    },
-    [commit]
-  );
-
-  const addBoardDoc = useCallback(
-    (input: {
-      title: string;
-      url: string;
-      kind?: ResourceLink['kind'];
-      resourceId?: string | null;
-      note?: string;
-      pos?: DocBoardPosition;
-    }): BoardDocRecord | null => {
-      const normalizedUrl = normalizeExternalUrl(input.url);
-      if (!normalizedUrl) return null;
-      const current = workspaceRef.current;
-      const doc: BoardDocRecord = {
-        id: makeId('bdoc'),
-        tabId: current.activeTabId,
-        resourceId: input.resourceId ?? null,
-        title: input.title.trim() || new URL(normalizedUrl).hostname,
-        url: normalizedUrl,
-        kind: input.kind ?? inferLinkKind(normalizedUrl),
-        ...(input.note?.trim() ? { note: input.note.trim() } : {}),
-        createdAt: new Date().toISOString(),
-      };
-      commit(`Added doc "${doc.title}"`, (prev) => ({
-        ...prev,
-        boardDocs: [...prev.boardDocs, doc],
-        docBoardPositions: input.pos
-          ? { ...prev.docBoardPositions, [`doc:${doc.id}`]: input.pos }
-          : prev.docBoardPositions,
-      }));
-      return doc;
-    },
-    [commit]
-  );
-
-  const removeBoardDoc = useCallback(
-    (boardDocId: string) => {
-      const target = workspaceRef.current.boardDocs.find((d) => d.id === boardDocId);
-      if (!target) return;
-      const nodeId = `doc:${boardDocId}`;
-      commit(
-        `Removed doc "${target.title}"`,
-        (prev) => {
-          const nextPositions = { ...prev.docBoardPositions };
-          delete nextPositions[nodeId];
-          return {
-            ...prev,
-            boardDocs: prev.boardDocs.filter((d) => d.id !== boardDocId),
-            docLinks: prev.docLinks.filter((l) => l.fromId !== nodeId && l.toId !== nodeId),
-            docBoardPositions: nextPositions,
-          };
-        },
-        { announce: true }
-      );
-    },
-    [commit]
-  );
-
-  /** Updates a card's dragged position on the Documents board (quietly persisted, no undo spam). */
-  const setDocBoardPosition = useCallback(
-    (docNodeId: string, pos: DocBoardPosition) => {
-      const prev = workspaceRef.current;
-      const clean = { x: Math.round(pos.x), y: Math.round(pos.y) };
-      const curr = prev.docBoardPositions[docNodeId];
-      if (curr && curr.x === clean.x && curr.y === clean.y) return;
-      applySnapshot({
-        ...prev,
-        docBoardPositions: {
-          ...prev.docBoardPositions,
-          [docNodeId]: clean,
-        },
-      });
-    },
-    [applySnapshot]
-  );
-
-  const setDocBoardPositionsBatch = useCallback(
-    (positions: Record<string, DocBoardPosition>) => {
-      const prev = workspaceRef.current;
-      applySnapshot({
-        ...prev,
-        docBoardPositions: {
-          ...prev.docBoardPositions,
-          ...positions,
-        },
-      });
-    },
-    [applySnapshot]
-  );
-
   // --- Shared maps & sample map ---
   const prepareMapPack = useCallback((pack: ParsedMapPack): MaterializedMapPack => {
     const current = workspaceRef.current;
@@ -1391,9 +1095,6 @@ export function useWorkspaceStore() {
           subjects: [...prev.subjects, ...made.subjects],
           resources: [...prev.resources, ...made.resources],
           learnFirstLinks: [...prev.learnFirstLinks, ...made.learnFirstLinks],
-          boardDocs: [...prev.boardDocs, ...made.boardDocs],
-          docLinks: [...prev.docLinks, ...made.docLinks],
-          docBoardPositions: { ...prev.docBoardPositions, ...made.docBoardPositions },
         }),
         { announce: true, effects }
       );
@@ -1456,8 +1157,6 @@ export function useWorkspaceStore() {
     activeTab,
     activeResources,
     activeLearnFirstLinks,
-    activeDocLinks,
-    activeBoardDocs,
     canUndo: undoLabel !== null,
     canRedo: redoLabel !== null,
     undoLabel,
@@ -1492,16 +1191,9 @@ export function useWorkspaceStore() {
     removeResourceLink,
     appendResourceNote,
     logResourceTime,
-    updateTimeLogEffort,
     removeResourceTimeLog,
     addLearnFirstLink,
     removeLearnFirstLink,
-    addDocLink,
-    removeDocLink,
-    addBoardDoc,
-    removeBoardDoc,
-    setDocBoardPosition,
-    setDocBoardPositionsBatch,
     prepareMapPack,
     commitMaterializedMapPack,
     importMapPack,

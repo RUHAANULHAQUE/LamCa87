@@ -1,23 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarDays, Plus, Route, Sparkles } from 'lucide-react';
 import type {
-  BoardDocRecord,
   Camera3DPreset,
-  DocBoardPosition,
-  DocumentLinkRecord,
   GraphNode,
   GraphSubMode,
   LearnFirstLink,
   LearningPathStep,
   PageKeywordMatch,
-  ResourceLinkKind,
   ResourceNodeRecord,
   ResourcePdfIndexRecord,
   SketchStroke,
   SkillNodeRecord,
-  StudyEffort,
   SubjectNodeRecord,
   ThemeMode,
+  TimeLogDocContext,
   TimeLogSource,
 } from '../types/lamca';
 import {
@@ -30,12 +26,12 @@ import { runGlobalSearch, type GlobalSearchResult } from '../lib/globalSearch';
 import type { PdfAttachTarget, PdfUploadProgress } from '../hooks/useDocumentLibrary';
 import { computeLearnFlow, type LearnFirstCheck, type TopicIndex } from '../lib/learnFirst';
 import { KnowledgeGraph3DCanvas } from './KnowledgeGraph3DCanvas';
-import { DocumentGraphCanvas } from './DocumentGraphCanvas';
+import { PdfSearchView } from './PdfSearchView';
 import { StudyCalendarView } from './StudyCalendarView';
 import { LearnFirstSection } from './LearnFirstSection';
 import { LearningPathPanel } from './LearningPathPanel';
 import { MapDock } from './MapDock';
-import { ResourceCard, type ResourceMoveOption, type ResourceTimerState } from './ResourceCard';
+import { ResourceCard, type ResourceMoveOption } from './ResourceCard';
 import { TopicPanel } from './TopicPanel';
 
 interface KnowledgeGraphViewProps {
@@ -47,20 +43,12 @@ interface KnowledgeGraphViewProps {
   skills: SkillNodeRecord[];
   subjects: SubjectNodeRecord[];
   resources: ResourceNodeRecord[];
-  boardDocs: BoardDocRecord[];
-  docLinks: DocumentLinkRecord[];
-  docBoardPositions: Record<string, DocBoardPosition>;
   pdfDocs: ResourcePdfIndexRecord[];
-  pdfLoading: boolean;
   pdfTextsLoading: boolean;
   onNeedPdfText: () => void;
   pdfUploadProgress: PdfUploadProgress | null;
   pdfError: string | null;
   pdfNotice: string | null;
-  hasDockedTimer: boolean;
-  hideTimerClock: boolean;
-  onToggleHideTimerClock: () => void;
-  activeTimer: (ResourceTimerState & { resourceId: string }) | null;
   allResourceOptions: ResourceMoveOption[];
   externalFocusNodeRequest: { nodeId: string; nonce: number } | null;
   topicIndex: TopicIndex;
@@ -108,24 +96,14 @@ interface KnowledgeGraphViewProps {
     durationMinutes: number,
     source: TimeLogSource,
     note?: string,
-    options?: { effort?: StudyEffort; timestampIso?: string }
+    options?: {
+      announce?: boolean;
+      docContext?: TimeLogDocContext;
+      timestampIso?: string;
+      sketchMark?: SketchStroke[];
+    }
   ) => void;
-  onUpdateTimeLogEffort: (resourceId: string, logId: string, effort: StudyEffort) => void;
   onRemoveResourceTimeLog: (resourceId: string, logId: string) => void;
-  onAddBoardDoc: (input: {
-    title: string;
-    url: string;
-    kind: ResourceLinkKind;
-    resourceId: string | null;
-    note?: string;
-  }) => void;
-  onRemoveBoardDoc: (boardDocId: string) => void;
-  onAddDocLink: (fromId: string, toId: string, label?: string) => void;
-  onRemoveDocLink: (linkId: string) => void;
-  onMoveDocCard: (nodeId: string, pos: DocBoardPosition) => void;
-  onTidyDocLayout: (positions: Record<string, DocBoardPosition>) => void;
-  onStartTimer: (resourceId: string) => void;
-  onStopTimer: () => void;
 }
 
 export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
@@ -137,20 +115,12 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
   skills,
   subjects,
   resources,
-  boardDocs,
-  docLinks,
-  docBoardPositions,
   pdfDocs,
-  pdfLoading,
   pdfTextsLoading,
   onNeedPdfText,
   pdfUploadProgress,
   pdfError,
   pdfNotice,
-  hasDockedTimer,
-  hideTimerClock,
-  onToggleHideTimerClock,
-  activeTimer,
   allResourceOptions,
   externalFocusNodeRequest,
   topicIndex,
@@ -182,16 +152,7 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
   onAddResourceLink,
   onRemoveResourceLink,
   onLogResourceTime,
-  onUpdateTimeLogEffort,
   onRemoveResourceTimeLog,
-  onAddBoardDoc,
-  onRemoveBoardDoc,
-  onAddDocLink,
-  onRemoveDocLink,
-  onMoveDocCard,
-  onTidyDocLayout,
-  onStartTimer,
-  onStopTimer,
 }) => {
   const topologyKey = useMemo(
     () =>
@@ -397,10 +358,9 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
         subjects: tabSubjectsList,
         resources: tabResources,
         documents: tabPdfDocs,
-        boardDocs,
         maxResults: 32,
       }),
-    [searchQuery, topology, tabSkillsList, tabSubjectsList, tabResources, tabPdfDocs, boardDocs]
+    [searchQuery, topology, tabSkillsList, tabSubjectsList, tabResources, tabPdfDocs]
   );
 
   const handlePickSearchResult = useCallback(
@@ -477,10 +437,10 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
   ) : null;
 
   const isBlankMap = topology.nodes.length === 0;
-  const dockBottomClass = hasDockedTimer ? 'bottom-[76px]' : 'bottom-4';
-  const dockClearancePx = (hasDockedTimer ? 76 : 16) + 38 + 8;
+  const dockBottomClass = 'bottom-4';
+  const dockClearancePx = 62;
 
-  const docBoardResourceOptions = useMemo(
+  const pdfSearchResourceOptions = useMemo(
     () =>
       allResourceOptions.map((opt) => ({
         resourceId: opt.id,
@@ -496,55 +456,50 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
       data-testid="knowledge-graph-view"
       className="relative flex-1 flex overflow-hidden bg-[var(--bg-canvas)] select-none"
     >
-      {/* Main Stage: Calendar | Free-Flowing Docs | Blank Start | 3D Doodle Map */}
+      {/* Main Stage: Calendar | PDF Search | Blank Start | 3D Doodle Map */}
       {subMode === 'calendar' ? (
         <StudyCalendarView
+          tabId={activeTabId}
+          theme={theme}
           skills={skills}
           subjects={subjects}
           resources={resources}
-          activeTabId={activeTabId}
           documents={tabPdfDocs}
-          hasDockedTimer={hasDockedTimer}
-          onUpdateSessionEffort={onUpdateTimeLogEffort}
-          onLogSessionForDay={(resourceId, minutes, effort, note, dateKey) => {
-            // Noon local ISO for that chosen calendar date
-            const [y, m, d] = dateKey.split('-').map(Number);
-            const noonLocal = new Date(y, (m || 1) - 1, d || 1, 12, 0, 0);
-            onLogResourceTime(resourceId, minutes, 'manual', note, {
-              effort,
-              timestampIso: noonLocal.toISOString(),
-            });
-          }}
-          onOpenPdf={(doc, pageNumber, resourceId) =>
+          onLogSession={onLogResourceTime}
+          onRemoveLog={onRemoveResourceTimeLog}
+          onOpenResourceOnMap={openTopic}
+          onOpenPdfDoc={(doc, pageNumber, resourceId) =>
             onOpenPdfPage(doc, pageNumber, undefined, [], resourceId ?? findResourceForDoc(doc)?.id)
           }
-          onOpenResourceOnMap={openTopic}
         />
       ) : subMode === 'documents' ? (
-        <DocumentGraphCanvas
-          resources={tabResources}
+        <PdfSearchView
+          tabId={activeTabId}
+          skills={skills}
+          subjects={subjects}
+          resources={resources}
           documents={tabPdfDocs}
-          boardDocs={boardDocs}
-          docLinks={docLinks}
-          docBoardPositions={docBoardPositions}
-          loading={pdfLoading}
           textsLoading={pdfTextsLoading}
-          uploadProgress={pdfUploadProgress}
+          uploading={Boolean(pdfUploadProgress)}
           uploadError={pdfError}
           uploadNotice={pdfNotice}
-          hasDockedTimer={hasDockedTimer}
-          onAttachPdf={(resourceId, resourceName, file) =>
-            onAttachPdf({ resourceId, resourceName }, file)
+          allResourceOptions={pdfSearchResourceOptions}
+          onUploadPdf={async (resourceName, file, resourceId) => {
+            const resolvedId =
+              resourceId ?? tabResources.find((r) => r.name === resourceName)?.id;
+            if (!resolvedId) return;
+            await onAttachPdf({ resourceId: resolvedId, resourceName }, file);
+          }}
+          onRemoveDocument={async (docId) => {
+            await onDeletePdf(docId);
+          }}
+          onReassignPdf={(docId, target) =>
+            void onReassignPdf(docId, {
+              resourceId: target.resourceId,
+              resourceName: target.resourceName,
+              tabId: target.tabId ?? activeTabId,
+            })
           }
-          onRemoveDocument={onDeletePdf}
-          onAddBoardDoc={onAddBoardDoc}
-          onRemoveBoardDoc={onRemoveBoardDoc}
-          onAddDocLink={onAddDocLink}
-          onRemoveDocLink={onRemoveDocLink}
-          onMoveCard={onMoveDocCard}
-          onTidyLayout={onTidyDocLayout}
-          onClearFeedback={onDismissPdfError}
-          onGoToMap={() => onChangeSubMode('3d')}
           onOpenViewer={({ doc, pageNumber, keyword, matchedPages, resourceId }) => {
             onOpenPdfPage(
               doc,
@@ -554,8 +509,9 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
               resourceId ?? findResourceForDoc(doc)?.id
             );
           }}
-          allResourceOptions={docBoardResourceOptions}
-          onReassignPdf={(docId, target) => void onReassignPdf(docId, target)}
+          onClearFeedback={onDismissPdfError}
+          onNeedTexts={onNeedPdfText}
+          onGoToMap={() => onChangeSubMode('3d')}
         />
       ) : isBlankMap ? (
         /* Warm Notebook Blank Start */
@@ -680,7 +636,6 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
               nextNodeId={continueNodeId}
               doneCount={completedResourceCount}
               totalCount={tabResources.length}
-              hasDockedTimer={hasDockedTimer}
               onOpenTopic={openTopic}
               onClose={() => setPathOpen(false)}
             />
@@ -786,30 +741,21 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
             <ResourceCard
               key={selectedResourceRecord.id}
               resource={selectedResourceRecord}
+              theme={theme}
               weekMinutes={inspectorCadence.thisWeekMinutes}
               shareOfMapPct={selectedNode.shareOfWorkspacePct}
-              timer={
-                activeTimer && activeTimer.resourceId === selectedResourceRecord.id
-                  ? activeTimer
-                  : null
-              }
-              hideTimerClock={hideTimerClock}
-              onToggleHideTimerClock={onToggleHideTimerClock}
               pdfs={selectedResourcePdfs}
               allResourceOptions={allResourceOptions}
               pdfUploadProgress={pdfUploadProgress}
               pdfError={pdfError}
               pdfNotice={pdfNotice}
               learnFirst={learnFirstSection}
-              onStartTimer={onStartTimer}
-              onStopTimer={onStopTimer}
               onSetDone={onSetResourceDone}
               onUpdateNotes={onUpdateResourceNotes}
               onUpdateSketches={onUpdateResourceSketches}
               onAddResourceLink={onAddResourceLink}
               onRemoveResourceLink={onRemoveResourceLink}
               onLogResourceTime={(resId, mins, source) => onLogResourceTime(resId, mins, source)}
-              onUpdateTimeLogEffort={onUpdateTimeLogEffort}
               onRemoveResourceTimeLog={onRemoveResourceTimeLog}
               onDismissPdfError={onDismissPdfError}
               onAttachPdf={onAttachPdf}
